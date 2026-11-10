@@ -1,12 +1,40 @@
 import express from "express";
-import { getOtherUsers, getProfile, login, logout, register } from "../controllers/userController.js";
+import {
+  getOtherUsers,
+  getProfile,
+  login,
+  logout,
+  register,
+  updatePhotoVisibility,
+  uploadProfilePhoto,
+  deleteProfilePhoto,
+} from "../controllers/userController.js";
 import isAuthenticated from "../middleware/isAuthenticated.js";
+import { authLimiter } from "../middleware/rateLimiter.js";
+import { uploadImage } from "../middleware/upload.js";
+import {
+  validate,
+  registerSchema,
+  loginSchema,
+  updateVisibilitySchema,
+  paginationQuerySchema,
+} from "../middleware/validator.js";
+
 const router = express.Router();
 
-router.route("/register").post(register);
-router.route("/login").post(login);
+router.route("/register").post(authLimiter, validate({ body: registerSchema }), register);
+router.route("/login").post(authLimiter, validate({ body: loginSchema }), login);
 router.route("/logout").post(logout).get(logout);
-router.route("/profile").get(isAuthenticated,getProfile);
-router.route("/").get(isAuthenticated,getOtherUsers);
+router.route("/profile").get(isAuthenticated, getProfile);
+router.route("/").get(isAuthenticated, validate({ query: paginationQuerySchema }), getOtherUsers);
+
+router
+  .route("/profile-photo")
+  .post(isAuthenticated, uploadImage.single("image"), uploadProfilePhoto)
+  .delete(isAuthenticated, deleteProfilePhoto);
+
+router
+  .route("/profile-photo/visibility")
+  .put(isAuthenticated, validate({ body: updateVisibilitySchema }), updatePhotoVisibility);
 
 export default router;

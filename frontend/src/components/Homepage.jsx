@@ -1,14 +1,14 @@
-import React from 'react'
-import MessageContainer from './MessageContainer.jsx'
-import Sidebar from './Sidebar.jsx'
+import React from "react";
+import MessageContainer from "./MessageContainer.jsx";
+import Sidebar from "./Sidebar.jsx";
 
 const Homepage = () => {
   return (
-    <div className='flex sm:h-[450px] md:h-[550px] rounded-lg overflow-hidden bg-gray-400 bg-clip-padding backdrop-filter  backdrop-blur-lg bg-opacity-0'>
-      <Sidebar/>
-      <MessageContainer/>
+    <div className="w-full max-w-5xl h-[88vh] rounded-2xl border border-zinc-800 shadow-2xl overflow-hidden flex bg-zinc-950/90 backdrop-filter backdrop-blur-xl">
+      <Sidebar />
+      <MessageContainer />
     </div>
-  )
-}
+  );
+};
 
-export default Homepage
+export default Homepage;
