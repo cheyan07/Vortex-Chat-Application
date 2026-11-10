@@ -17,8 +17,10 @@ const OtherUser = ({ user }) => {
       <div
         onClick={() => selectedUserHandler(user)}
         className={`flex gap-3 items-center text-white ${
-          isSelected ? "bg-purple-900/70 border-l-4 border-purple-500" : "hover:bg-zinc-800/60"
-        } rounded-md p-2 cursor-pointer transition-colors duration-150`}
+          isSelected
+            ? "bg-purple-600/50 border-l-4 border-purple-400 shadow-md backdrop-blur-md"
+            : "hover:bg-white/10"
+        } rounded-xl p-2.5 cursor-pointer transition-all duration-150`}
       >
         <div className={`avatar ${isOnline ? "online" : ""}`}>
           <div className="w-11 h-11 rounded-full border border-zinc-700">

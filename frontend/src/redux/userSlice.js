@@ -32,12 +32,14 @@ const userSlice = createSlice({
       state.groups = action.payload || [];
     },
     addGroup: (state, action) => {
+      if (!state.groups) state.groups = [];
       const existing = state.groups.find((g) => g._id === action.payload._id);
       if (!existing) {
         state.groups.unshift(action.payload);
       }
     },
     updateGroupInState: (state, action) => {
+      if (!state.groups) state.groups = [];
       const index = state.groups.findIndex((g) => g._id === action.payload._id);
       if (index !== -1) {
         state.groups[index] = action.payload;
@@ -47,6 +49,7 @@ const userSlice = createSlice({
       }
     },
     removeGroupFromState: (state, action) => {
+      if (!state.groups) state.groups = [];
       state.groups = state.groups.filter((g) => g._id !== action.payload);
       if (state.selectedUser?._id === action.payload) {
         state.selectedUser = null;
@@ -56,6 +59,9 @@ const userSlice = createSlice({
       const { conversationId, userId } = action.payload;
       const key = conversationId || userId;
       if (!key) return;
+      if (!state.typingUsers) {
+        state.typingUsers = {};
+      }
       if (!state.typingUsers[key]) {
         state.typingUsers[key] = [];
       }
@@ -66,7 +72,7 @@ const userSlice = createSlice({
     setUserStoppedTyping: (state, action) => {
       const { conversationId, userId } = action.payload;
       const key = conversationId || userId;
-      if (!key || !state.typingUsers[key]) return;
+      if (!key || !state.typingUsers || !state.typingUsers[key]) return;
       state.typingUsers[key] = state.typingUsers[key].filter((id) => id !== userId);
       if (state.typingUsers[key].length === 0) {
         delete state.typingUsers[key];

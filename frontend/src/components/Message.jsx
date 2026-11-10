@@ -109,8 +109,8 @@ const Message = ({ message }) => {
           onClick={() => setShowReactionMenu(!showReactionMenu)}
           className={`chat-bubble cursor-pointer break-words relative transition-all ${
             isSender
-              ? "bg-purple-700 text-white shadow-md"
-              : "bg-zinc-800 text-zinc-100 border border-zinc-700"
+              ? "bg-gradient-to-r from-purple-600/85 to-indigo-600/85 backdrop-blur-md text-white shadow-lg border border-purple-400/30"
+              : "bg-black/40 backdrop-blur-md text-zinc-100 border border-white/15 shadow-md"
           }`}
         >
           {message?.message}
@@ -118,7 +118,7 @@ const Message = ({ message }) => {
           {/* Time & Delivery Status inside / beneath bubble */}
           <div
             className={`text-[10px] mt-1 flex items-center justify-end gap-1 opacity-75 ${
-              isSender ? "text-purple-200" : "text-zinc-400"
+              isSender ? "text-purple-200" : "text-zinc-300"
             }`}
           >
             <span>{formatTime(message?.createdAt)}</span>
@@ -132,7 +132,7 @@ const Message = ({ message }) => {
         <div
           className={`absolute -top-7 ${
             isSender ? "right-10" : "left-10"
-          } z-20 flex items-center gap-1 bg-zinc-900 border border-zinc-700 rounded-full px-2 py-1 shadow-lg animate-fade-in`}
+          } z-20 flex items-center gap-1 bg-black/75 backdrop-blur-2xl border border-white/20 rounded-full px-2 py-1 shadow-lg animate-fade-in`}
         >
           {QUICK_REACTIONS.map((emoji) => (
             <button
@@ -161,10 +161,10 @@ const Message = ({ message }) => {
                 key={emoji}
                 type="button"
                 onClick={() => handleAddReaction(emoji)}
-                className={`text-xs px-1.5 py-0.5 rounded-full flex items-center gap-1 border transition-all ${
+                className={`text-xs px-2 py-0.5 rounded-full flex items-center gap-1 border transition-all ${
                   hasUserReacted
-                    ? "bg-purple-900/60 border-purple-500 text-white font-bold"
-                    : "bg-zinc-800 border-zinc-700 text-zinc-300 hover:bg-zinc-700"
+                    ? "bg-purple-900/70 border-purple-400 text-white font-bold backdrop-blur-md"
+                    : "bg-black/50 border-white/15 text-zinc-200 hover:bg-white/10 backdrop-blur-md"
                 }`}
               >
                 <span>{emoji}</span>

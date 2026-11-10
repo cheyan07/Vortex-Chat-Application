@@ -17,17 +17,17 @@ const MessageContainer = () => {
   const isOnline = !isGroup && onlineUsers?.includes(selectedUser?._id);
 
   // Check if anyone is typing in the selected chat
-  const isSomeoneTyping =
+  const isSomeoneTyping = Boolean(
     selectedUser?._id &&
-    typingUsers[selectedUser._id] &&
-    typingUsers[selectedUser._id].length > 0;
+    typingUsers?.[selectedUser._id]?.length > 0
+  );
 
   return (
     <>
       {selectedUser !== null ? (
-        <div className="flex-1 flex flex-col h-full bg-zinc-950/60 backdrop-blur-md">
+        <div className="flex-1 flex flex-col h-full bg-black/20 backdrop-blur-xl">
           {/* Conversation Header */}
-          <div className="flex justify-between items-center bg-zinc-900/90 border-b border-zinc-800 px-4 py-2.5">
+          <div className="flex justify-between items-center bg-black/35 backdrop-blur-2xl border-b border-white/10 px-5 py-3">
             <div className="flex gap-3 items-center">
               {isGroup ? (
                 <div className="avatar placeholder">
@@ -112,15 +112,15 @@ const MessageContainer = () => {
           )}
         </div>
       ) : (
-        <div className="flex-1 flex flex-col justify-center items-center p-8 bg-zinc-950/40 text-center">
-          <div className="w-20 h-20 rounded-full bg-purple-900/30 flex items-center justify-center mb-4 border border-purple-500/30">
-            <span className="text-4xl">💬</span>
+        <div className="flex-1 flex flex-col justify-center items-center p-8 bg-black/15 backdrop-blur-md text-center">
+          <div className="w-24 h-24 rounded-3xl bg-white/10 backdrop-blur-xl flex items-center justify-center mb-5 border border-white/20 shadow-2xl animate-pulse">
+            <span className="text-5xl">💬</span>
           </div>
-          <h1 className="text-2xl text-white font-bold mb-1">
+          <h1 className="text-3xl text-white font-extrabold mb-2 tracking-tight drop-shadow">
             Welcome to Vortex, {authUser?.fullName}!
           </h1>
-          <p className="text-sm text-zinc-400 max-w-sm">
-            Select a direct contact or group from the sidebar to start real-time messaging.
+          <p className="text-sm text-zinc-300 max-w-md leading-relaxed drop-shadow">
+            Select a direct contact or group from the sidebar to start real-time messaging, or customize your theme & wallpaper!
           </p>
         </div>
       )}

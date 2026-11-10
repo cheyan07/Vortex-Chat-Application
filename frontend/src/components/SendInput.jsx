@@ -125,7 +125,7 @@ const SendInput = () => {
           onChange={handleInputChange}
           type="text"
           placeholder="Send a message..."
-          className="border text-sm rounded-lg block w-full pl-11 pr-12 py-3 border-zinc-700 bg-zinc-800 text-white placeholder-zinc-400 focus:outline-none focus:border-purple-600 transition-colors"
+          className="border text-sm rounded-xl block w-full pl-11 pr-12 py-3.5 border-white/20 bg-black/40 backdrop-blur-xl text-white placeholder-zinc-300 shadow-lg focus:outline-none focus:border-purple-400 transition-all"
         />
 
         <button

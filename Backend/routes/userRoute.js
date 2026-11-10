@@ -8,6 +8,9 @@ import {
   updatePhotoVisibility,
   uploadProfilePhoto,
   deleteProfilePhoto,
+  uploadWallpaper,
+  deleteWallpaper,
+  updateTheme,
 } from "../controllers/userController.js";
 import isAuthenticated from "../middleware/isAuthenticated.js";
 import { authLimiter } from "../middleware/rateLimiter.js";
@@ -36,5 +39,14 @@ router
 router
   .route("/profile-photo/visibility")
   .put(isAuthenticated, validate({ body: updateVisibilitySchema }), updatePhotoVisibility);
+
+router
+  .route("/wallpaper")
+  .post(isAuthenticated, uploadImage.single("image"), uploadWallpaper)
+  .delete(isAuthenticated, deleteWallpaper);
+
+router
+  .route("/theme")
+  .put(isAuthenticated, updateTheme);
 
 export default router;
