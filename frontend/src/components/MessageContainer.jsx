@@ -27,9 +27,9 @@ const MessageContainer = () => {
   return (
     <>
       {selectedUser !== null ? (
-        <div className="flex-1 min-w-0 flex flex-col h-full bg-black/20 backdrop-blur-xl vortex-chat">
+        <div className="flex-1 min-w-0 flex flex-col h-full">
           {/* Conversation Header */}
-          <div className="flex justify-between items-center bg-black/35 backdrop-blur-2xl border-b border-white/10 px-4 md:px-5 py-3 vortex-header">
+          <div className="flex justify-between items-center bg-zinc-800 text-white px-4 py-2 mb-2">
             <div className="flex gap-3 items-center">
               <button
                 type="button"
@@ -41,7 +41,7 @@ const MessageContainer = () => {
               </button>
               {isGroup ? (
                 <div className="avatar placeholder">
-                  <div className="bg-purple-800 text-white rounded-full w-10 h-10 flex items-center justify-center border border-purple-600">
+                  <div className="bg-zinc-700 text-white rounded-full w-12 h-12 flex items-center justify-center border border-zinc-600">
                     {selectedUser.groupPhoto ? (
                       <img
                         src={selectedUser.groupPhoto}
@@ -49,13 +49,13 @@ const MessageContainer = () => {
                         className="rounded-full"
                       />
                     ) : (
-                      <HiUserGroup className="w-5 h-5 text-purple-200" />
+                      <HiUserGroup className="w-6 h-6 text-zinc-200" />
                     )}
                   </div>
                 </div>
               ) : (
                 <div className={`avatar ${isOnline ? "online" : ""}`}>
-                  <div className="w-10 h-10 rounded-full border border-zinc-700">
+                  <div className="w-12 rounded-full">
                     <img
                       src={selectedUser?.profilePhoto || "https://tinyurl.com/3xcr7zdf"}
                       alt="user-profile"
@@ -69,16 +69,16 @@ const MessageContainer = () => {
 
               <div className="flex flex-col">
                 <div className="flex items-center gap-2">
-                  <p className="font-bold text-sm text-zinc-100">
+                  <p className="font-semibold text-base text-white">
                     {isGroup ? selectedUser.groupName : selectedUser?.fullName}
                   </p>
                   {isGroup && (
-                    <span className="text-[10px] bg-purple-950 text-purple-300 px-1.5 py-0.2 rounded border border-purple-800">
+                    <span className="text-[10px] bg-zinc-700 text-zinc-200 px-1.5 py-0.5 rounded">
                       Group
                     </span>
                   )}
                 </div>
-                <span className="text-[11px] text-zinc-400">
+                <span className="text-[11px] text-zinc-300">
                   {isGroup
                     ? `${selectedUser.participants?.length || 0} members`
                     : isOnline
@@ -94,7 +94,7 @@ const MessageContainer = () => {
                 <button
                   type="button"
                   onClick={() => setShowGroupInfo(true)}
-                  className="btn btn-ghost btn-circle btn-sm text-zinc-400 hover:text-purple-300"
+                  className="btn btn-ghost btn-circle btn-sm text-zinc-300 hover:text-white"
                   title="Group Info & Settings"
                 >
                   <IoInformationCircleOutline className="w-6 h-6" />
@@ -122,16 +122,11 @@ const MessageContainer = () => {
           )}
         </div>
       ) : (
-        <div className="hidden md:flex flex-1 min-w-0 flex-col justify-center items-center p-8 bg-black/15 backdrop-blur-md text-center vortex-empty">
-          <div className="w-24 h-24 rounded-3xl bg-white/10 backdrop-blur-xl flex items-center justify-center mb-5 border border-white/20 shadow-2xl animate-pulse">
-            <span className="text-5xl">💬</span>
-          </div>
-          <h1 className="text-3xl text-white font-extrabold mb-2 tracking-tight drop-shadow">
-            Welcome to Vortex, {authUser?.fullName}!
+        <div className="hidden md:flex flex-1 min-w-0 flex-col justify-center items-center p-8 text-center">
+          <h1 className="text-4xl text-white font-bold">
+            Hi, {authUser?.fullName}!
           </h1>
-          <p className="text-sm text-zinc-300 max-w-md leading-relaxed drop-shadow">
-            Select a direct contact or group from the sidebar to start real-time messaging, or customize your theme & wallpaper!
-          </p>
+          <h2 className="text-2xl text-white mt-1">Let&apos;s start the conversation.</h2>
         </div>
       )}
     </>

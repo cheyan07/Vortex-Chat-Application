@@ -17,31 +17,29 @@ const GroupItem = ({ group }) => {
       <div
         onClick={handleSelectGroup}
         className={`flex gap-3 items-center text-white ${
-          isSelected
-            ? "bg-purple-600/50 border-l-4 border-purple-400 shadow-md backdrop-blur-md"
-            : "hover:bg-white/10"
-        } rounded-xl p-2.5 cursor-pointer transition-all duration-150`}
+          isSelected ? "bg-blue-800" : "hover:bg-zinc-700"
+        } rounded-md p-2 cursor-pointer transition-colors duration-150`}
       >
         <div className="avatar placeholder">
-          <div className="bg-purple-800 text-white rounded-full w-11 h-11 flex items-center justify-center border border-purple-600">
+          <div className="bg-zinc-700 text-white rounded-full w-12 h-12 flex items-center justify-center border border-slate-500">
             {group.groupPhoto ? (
               <img src={group.groupPhoto} alt={group.groupName} className="rounded-full" />
             ) : (
-              <HiUserGroup className="w-6 h-6 text-purple-200" />
+              <HiUserGroup className="w-6 h-6 text-zinc-200" />
             )}
           </div>
         </div>
 
         <div className="flex flex-col flex-1 overflow-hidden">
-          <div className="flex justify-between items-center">
-            <p className="font-semibold text-sm text-zinc-100 truncate">
+          <div className="flex justify-between items-center gap-2">
+            <p className="font-medium text-sm text-white truncate">
               {group.groupName}
             </p>
-            <span className="text-[10px] bg-purple-950 text-purple-300 px-1.5 py-0.5 rounded border border-purple-800/60">
+            <span className="text-[10px] bg-zinc-700 text-zinc-200 px-1.5 py-0.5 rounded">
               Group
             </span>
           </div>
-          <p className="text-xs text-zinc-400 truncate">
+          <p className="text-xs text-zinc-300 truncate">
             {group.participants?.length || 0} members
           </p>
         </div>

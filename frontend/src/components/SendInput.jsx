@@ -101,7 +101,7 @@ const SendInput = () => {
   };
 
   return (
-    <div className="relative px-4 my-2">
+    <div className="relative px-4 my-3">
       <EmojiPicker
         isOpen={showEmojiPicker}
         onClose={() => setShowEmojiPicker(false)}
@@ -113,7 +113,7 @@ const SendInput = () => {
         <button
           type="button"
           onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-          className="absolute left-3 text-zinc-400 hover:text-yellow-400 transition-colors z-10"
+          className="absolute left-3 text-zinc-300 hover:text-yellow-400 transition-colors z-10"
           title="Insert Emoji"
         >
           <BsEmojiSmile className="w-5 h-5" />
@@ -125,13 +125,13 @@ const SendInput = () => {
           onChange={handleInputChange}
           type="text"
           placeholder="Send a message..."
-          className="border text-sm rounded-xl block w-full pl-11 pr-12 py-3.5 border-white/20 bg-black/40 backdrop-blur-xl text-white placeholder-zinc-300 shadow-lg focus:outline-none focus:border-purple-400 transition-all"
+          className="border text-sm rounded-lg block w-full pl-11 pr-12 p-3 border-zinc-500 bg-gray-600 text-white placeholder-gray-300 focus:outline-none"
         />
 
         <button
           type="submit"
           disabled={!message.trim()}
-          className="absolute right-3 text-purple-400 hover:text-purple-300 disabled:opacity-40 transition-colors"
+          className="absolute right-3 text-white hover:text-zinc-200 disabled:opacity-40 transition-opacity"
         >
           <TbSendFilled className="w-5 h-5" />
         </button>

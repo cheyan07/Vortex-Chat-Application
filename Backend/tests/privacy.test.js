@@ -109,7 +109,7 @@ describe("Profile Photo Privacy & Visibility Enforcement", () => {
   });
 });
 
-describe("Wallpaper Upload, Persistence & Validation Service", () => {
+describe("Profile Photo Upload & Multipart Validation Service", () => {
   const TINY_PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==",
     "base64"
@@ -124,14 +124,14 @@ describe("Wallpaper Upload, Persistence & Validation Service", () => {
     env.CLOUDINARY_CLOUD_NAME = "";
 
     await request(app).post("/api/v1/user/register").send({
-      fullName: "Wallpaper Tester",
-      userName: "wallpaper_tester",
+      fullName: "Avatar Tester",
+      userName: "avatar_tester",
       password: "Password123!",
       confirmPassword: "Password123!",
       gender: "male",
     });
     const loginRes = await request(app).post("/api/v1/user/login").send({
-      userName: "wallpaper_tester",
+      userName: "avatar_tester",
       password: "Password123!",
     });
     userCookie = loginRes.headers["set-cookie"];
@@ -142,48 +142,43 @@ describe("Wallpaper Upload, Persistence & Validation Service", () => {
     jest.restoreAllMocks();
   });
 
-  test("Uploads wallpaper via multipart FormData, persists on /profile, and resets via DELETE", async () => {
+  test("Uploads profile photo via multipart FormData, persists on /profile, and resets via DELETE", async () => {
     const uploadRes = await request(app)
-      .post("/api/v1/user/wallpaper")
+      .post("/api/v1/user/profile-photo")
       .set("Cookie", userCookie)
-      .attach("image", TINY_PNG, { filename: "wallpaper.png", contentType: "image/png" });
+      .attach("image", TINY_PNG, { filename: "avatar.png", contentType: "image/png" });
 
     expect(uploadRes.status).toBe(200);
     expect(uploadRes.body.success).toBe(true);
-    expect(uploadRes.body.wallpaper).toBeTruthy();
+    expect(uploadRes.body.profilePhoto).toBeTruthy();
 
     const profileRes = await request(app)
       .get("/api/v1/user/profile")
       .set("Cookie", userCookie);
     expect(profileRes.status).toBe(200);
-    expect(profileRes.body.wallpaper).toBe(uploadRes.body.wallpaper);
+    expect(profileRes.body.profilePhoto).toBe(uploadRes.body.profilePhoto);
 
     const resetRes = await request(app)
-      .delete("/api/v1/user/wallpaper")
+      .delete("/api/v1/user/profile-photo")
       .set("Cookie", userCookie);
     expect(resetRes.status).toBe(200);
     expect(resetRes.body.success).toBe(true);
-    expect(resetRes.body.wallpaper).toBe("");
-
-    const afterResetProfile = await request(app)
-      .get("/api/v1/user/profile")
-      .set("Cookie", userCookie);
-    expect(afterResetProfile.body.wallpaper).toBe("");
+    expect(resetRes.body.profilePhoto).toBe("https://tinyurl.com/3xcr7zdf");
   });
 
-  test("Rejects wallpaper request with missing file cleanly with 400", async () => {
+  test("Rejects profile photo request with missing file cleanly with 400", async () => {
     const res = await request(app)
-      .post("/api/v1/user/wallpaper")
+      .post("/api/v1/user/profile-photo")
       .set("Cookie", userCookie);
 
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
-    expect(res.body.message).toMatch(/select an image file/i);
+    expect(res.body.message).toMatch(/upload an image file/i);
   });
 
   test("Rejects disallowed MIME types cleanly with 400", async () => {
     const res = await request(app)
-      .post("/api/v1/user/wallpaper")
+      .post("/api/v1/user/profile-photo")
       .set("Cookie", userCookie)
       .attach("image", Buffer.from("not an image"), {
         filename: "payload.txt",
@@ -197,7 +192,7 @@ describe("Wallpaper Upload, Persistence & Validation Service", () => {
 
   test("Returns 400 instead of 500 when multipart Content-Type omits boundary", async () => {
     const res = await request(app)
-      .post("/api/v1/user/wallpaper")
+      .post("/api/v1/user/profile-photo")
       .set("Cookie", userCookie)
       .set("Content-Type", "multipart/form-data")
       .send("--fake\r\nContent-Disposition: form-data; name=\"image\"\r\n\r\nhi\r\n--fake--");
@@ -221,7 +216,7 @@ describe("Wallpaper Upload, Persistence & Validation Service", () => {
     });
 
     try {
-      await expect(uploadToCloudinary(TINY_PNG, "vortex/wallpapers")).rejects.toThrow(
+      await expect(uploadToCloudinary(TINY_PNG, "vortex/avatars")).rejects.toThrow(
         "Simulated stream failure"
       );
     } finally {

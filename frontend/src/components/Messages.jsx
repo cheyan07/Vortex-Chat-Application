@@ -39,7 +39,7 @@ const Messages = () => {
 
   if (!messages || messages.length === 0) {
     return (
-      <div className="px-4 flex-1 flex flex-col justify-center items-center text-zinc-500">
+      <div className="px-4 flex-1 flex flex-col justify-center items-center text-zinc-200">
         <p className="text-sm">No messages yet. Send a message to start the conversation!</p>
       </div>
     );
@@ -60,7 +60,7 @@ const Messages = () => {
           <React.Fragment key={message._id}>
             {showDateSeparator && (
               <div className="flex justify-center my-3">
-                <span className="text-[11px] font-medium bg-zinc-900/80 text-zinc-400 px-3 py-0.5 rounded-full border border-zinc-700/60 shadow-sm">
+                <span className="text-[11px] font-medium bg-zinc-800/90 text-zinc-200 px-3 py-0.5 rounded-full border border-zinc-600/60 shadow-sm">
                   {dateLabel}
                 </span>
               </div>

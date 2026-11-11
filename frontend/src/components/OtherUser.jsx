@@ -17,13 +17,11 @@ const OtherUser = ({ user }) => {
       <div
         onClick={() => selectedUserHandler(user)}
         className={`flex gap-3 items-center text-white ${
-          isSelected
-            ? "bg-purple-600/50 border-l-4 border-purple-400 shadow-md backdrop-blur-md"
-            : "hover:bg-white/10"
-        } rounded-xl p-2.5 cursor-pointer transition-all duration-150`}
+          isSelected ? "bg-blue-800" : "hover:bg-zinc-700"
+        } rounded-md p-2 cursor-pointer transition-colors duration-150`}
       >
         <div className={`avatar ${isOnline ? "online" : ""}`}>
-          <div className="w-11 h-11 rounded-full border border-zinc-700">
+          <div className="w-12 rounded-full">
             <img
               src={user?.profilePhoto || "https://tinyurl.com/3xcr7zdf"}
               alt="user-profile"
@@ -34,13 +32,13 @@ const OtherUser = ({ user }) => {
           </div>
         </div>
         <div className="flex flex-col flex-1 overflow-hidden">
-          <div className="flex justify-between items-center">
-            <p className="font-semibold text-sm text-zinc-100 truncate">{user?.fullName}</p>
+          <div className="flex justify-between items-center gap-2">
+            <p className="font-medium text-sm text-white truncate">{user?.fullName}</p>
             {isOnline && (
               <span className="text-[10px] text-green-400 font-medium">online</span>
             )}
           </div>
-          <p className="text-xs text-zinc-400 truncate">@{user?.userName}</p>
+          <p className="text-xs text-zinc-300 truncate">@{user?.userName}</p>
         </div>
       </div>
 

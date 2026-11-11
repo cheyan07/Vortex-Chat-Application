@@ -44,20 +44,20 @@ const Message = ({ message }) => {
 
     if (message?.status === "READ") {
       return (
-        <span title="Read" className="text-cyan-300 font-bold inline-flex items-center">
+        <span title="Read" className="text-sky-400 font-bold inline-flex items-center">
           <IoCheckmarkDone className="w-3.5 h-3.5" />
         </span>
       );
     }
     if (message?.status === "DELIVERED") {
       return (
-        <span title="Delivered" className="text-purple-100 font-bold inline-flex items-center">
+        <span title="Delivered" className="text-zinc-300 font-bold inline-flex items-center">
           <IoCheckmarkDone className="w-3.5 h-3.5" />
         </span>
       );
     }
     return (
-      <span title="Sent" className="text-purple-100/75 font-bold inline-flex items-center">
+      <span title="Sent" className="text-zinc-300/80 font-bold inline-flex items-center">
         <IoCheckmark className="w-3.5 h-3.5" />
       </span>
     );
@@ -93,7 +93,7 @@ const Message = ({ message }) => {
 
         {/* Sender name for group chats */}
         {selectedUser?.type === "GROUP" && !isSender && (
-          <div className="chat-header text-xs text-purple-300 font-medium mb-0.5">
+          <div className="chat-header text-xs text-zinc-200 font-medium mb-0.5">
             {senderName}
           </div>
         )}
@@ -102,9 +102,7 @@ const Message = ({ message }) => {
         <div
           onClick={() => setShowReactionMenu(!showReactionMenu)}
           className={`chat-bubble cursor-pointer break-words relative transition-all min-h-0 px-3.5 py-2 max-w-full ${
-            isSender
-              ? "bg-gradient-to-r from-purple-600/85 to-indigo-600/85 backdrop-blur-md text-white shadow-lg border border-purple-400/30 vortex-bubble-me"
-              : "bg-black/40 backdrop-blur-md text-zinc-100 border border-white/15 shadow-md vortex-bubble-them"
+            isSender ? "text-white" : "bg-gray-200 text-black"
           }`}
         >
           <div className="text-[14px] leading-snug whitespace-pre-wrap break-words">
@@ -122,7 +120,7 @@ const Message = ({ message }) => {
           {/* WhatsApp-style Time & Delivery Status pinned at bottom-right of message */}
           <div
             className={`absolute right-3.5 bottom-1.5 inline-flex items-center gap-1 whitespace-nowrap text-[10px] leading-none pointer-events-none ${
-              isSender ? "text-purple-100 opacity-85" : "text-zinc-300 opacity-80"
+              isSender ? "text-zinc-300 opacity-85" : "text-zinc-600 opacity-90"
             }`}
           >
             <span>{formatTime(message?.createdAt)}</span>
@@ -136,7 +134,7 @@ const Message = ({ message }) => {
         <div
           className={`absolute -top-7 ${
             isSender ? "right-10" : "left-10"
-          } z-20 flex items-center gap-1 bg-black/75 backdrop-blur-2xl border border-white/20 rounded-full px-2 py-1 shadow-lg animate-fade-in`}
+          } z-20 flex items-center gap-1 bg-zinc-800 border border-zinc-600 rounded-full px-2 py-1 shadow-lg animate-fade-in`}
         >
           {QUICK_REACTIONS.map((emoji) => (
             <button
@@ -167,8 +165,8 @@ const Message = ({ message }) => {
                 onClick={() => handleAddReaction(emoji)}
                 className={`text-xs px-2 py-0.5 rounded-full flex items-center gap-1 border transition-all ${
                   hasUserReacted
-                    ? "bg-purple-900/70 border-purple-400 text-white font-bold backdrop-blur-md"
-                    : "bg-black/50 border-white/15 text-zinc-200 hover:bg-white/10 backdrop-blur-md"
+                    ? "bg-blue-800 border-blue-500 text-white font-bold"
+                    : "bg-zinc-800 border-zinc-600 text-zinc-200 hover:bg-zinc-700"
                 }`}
               >
                 <span>{emoji}</span>

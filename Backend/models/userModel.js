@@ -36,18 +36,6 @@ const userSchema = new mongoose.Schema(
       enum: ["male", "female", "other"],
       required: true,
     },
-    wallpaper: {
-      type: String,
-      default: "",
-    },
-    wallpaperPublicId: {
-      type: String,
-      default: "",
-    },
-    theme: {
-      type: String,
-      default: "default",
-    },
   },
   { timestamps: true }
 );

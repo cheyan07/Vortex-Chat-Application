@@ -60,60 +60,60 @@ const Signup = () => {
   };
 
   return (
-    <div className="w-full max-w-md mx-auto px-4 flex items-center justify-center min-h-screen overflow-y-auto py-6">
-      <div className="w-full p-7 rounded-2xl shadow-2xl bg-black/50 backdrop-blur-2xl border border-white/15 text-white">
-        <h1 className="text-3xl font-bold text-center mb-5 tracking-tight">Signup</h1>
+    <div className="w-full max-w-md sm:min-w-96 mx-auto my-auto">
+      <div className="w-full p-6 rounded-lg shadow-md bg-gray-400 bg-clip-padding backdrop-filter backdrop-blur-md bg-opacity-10 border border-gray-100">
+        <h1 className="text-3xl font-bold text-center mb-6 text-white">Signup</h1>
         <form onSubmit={onSubmitHandler} action="">
-          <div className="mb-3">
-            <label className="Label block mb-1.5">
-              <span className="text-sm font-semibold text-zinc-200">
-                Full Name:
+          <div className="mb-4">
+            <label className="Label block mb-4">
+              <span className="text-base label-text font-bold text-zinc-100">
+                Full Name:{" "}
               </span>
             </label>
             <input
               value={user.fullName}
               onChange={(e) => setUser({ ...user, fullName: e.target.value })}
-              className="w-full input input-bordered h-10 rounded-xl bg-white/10 border-white/20 text-white placeholder-zinc-400"
+              className="w-full input input-bordered h-10 rounded-lg"
               type="text"
-              placeholder="Full Name"
+              placeholder=" Full Name"
               autoComplete="name"
             />
           </div>
 
-          <div className="mb-3">
-            <label className="Label block mb-1.5">
-              <span className="text-sm font-semibold text-zinc-200">
-                User Name:
+          <div className="mb-4">
+            <label className="Label block mb-4">
+              <span className="text-base label-text font-bold text-zinc-100">
+                User Name:{" "}
               </span>
             </label>
             <input
               value={user.userName}
               onChange={(e) => setUser({ ...user, userName: e.target.value })}
-              className="w-full input input-bordered h-10 rounded-xl bg-white/10 border-white/20 text-white placeholder-zinc-400"
+              className="w-full input input-bordered h-10 rounded-lg"
               type="text"
-              placeholder="Username"
+              placeholder=" Username"
               autoComplete="username"
             />
           </div>
 
-          <div className="mb-3">
-            <label className="Label block mb-1.5">
-              <span className="text-sm font-semibold text-zinc-200">Password:</span>
+          <div className="mb-4">
+            <label className="Label block mb-4">
+              <span className="text-base label-text font-bold text-zinc-100">Password: </span>
             </label>
             <input
               value={user.password}
               onChange={(e) => setUser({ ...user, password: e.target.value })}
-              className="w-full input input-bordered h-10 rounded-xl bg-white/10 border-white/20 text-white placeholder-zinc-400"
+              className="w-full input input-bordered h-10 rounded-lg"
               type="password"
-              placeholder="Password"
+              placeholder=" Password"
               autoComplete="new-password"
             />
           </div>
 
-          <div className="mb-3">
-            <label className="Label block mb-1.5">
-              <span className="text-sm font-semibold text-zinc-200">
-                Confirm Password:
+          <div className="mb-4">
+            <label className="Label block mb-4">
+              <span className="text-base label-text font-bold text-zinc-100">
+                Confirm Password:{" "}
               </span>
             </label>
             <input
@@ -121,47 +121,44 @@ const Signup = () => {
               onChange={(e) =>
                 setUser({ ...user, confirmPassword: e.target.value })
               }
-              className="w-full input input-bordered h-10 rounded-xl bg-white/10 border-white/20 text-white placeholder-zinc-400"
+              className="w-full input input-bordered h-10 rounded-lg"
               type="password"
-              placeholder="Confirm Password"
+              placeholder=" Confirm Password"
               autoComplete="new-password"
             />
           </div>
 
-          <div className="flex items-center gap-6 my-4 text-sm font-semibold text-zinc-200">
-            <label className="flex items-center gap-2 cursor-pointer">
+          <div className="flex items-center my-4 text-zinc-100">
+            <div className="flex items-center">
+              <p>Male</p>
               <input
                 type="checkbox"
                 checked={user.gender === "male"}
                 onChange={() => handleCheckbox("male")}
-                className="checkbox checkbox-sm checkbox-primary border-white/30"
+                className="checkbox mx-2"
               />
-              <span>Male</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
+            </div>
+            <div className="flex items-center">
+              <p>Female</p>
               <input
                 type="checkbox"
                 checked={user.gender === "female"}
                 onChange={() => handleCheckbox("female")}
-                className="checkbox checkbox-sm checkbox-primary border-white/30"
+                className="checkbox mx-2"
               />
-              <span>Female</span>
-            </label>
+            </div>
           </div>
 
-          <p className="text-center my-3 text-sm text-zinc-300">
+          <p className="text-center my-2 text-black font-medium">
             Already have an account?{" "}
-            <Link to="/login" className="text-purple-400 hover:text-purple-300 font-semibold">
-              Login
+            <Link to="/login" className="text-blue-500 font-semibold">
+              {"  "}
+              Login{" "}
             </Link>
           </p>
 
           <div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="btn btn-block bg-purple-600 hover:bg-purple-500 text-white border-none rounded-xl"
-            >
+            <button type="submit" disabled={loading} className="btn btn-block btn-info">
               {loading ? "Creating account..." : "Signup"}
             </button>
           </div>

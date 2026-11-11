@@ -23,16 +23,10 @@ export const uploadToCloudinary = (fileBuffer, folder = "vortex/avatars") => {
       });
     }
 
-    const isWallpaper = folder.includes("wallpaper");
-    const transformation = isWallpaper
-      ? [
-          { width: 1920, height: 1080, crop: "limit" },
-          { quality: "auto", fetch_format: "auto" },
-        ]
-      : [
-          { width: 400, height: 400, crop: "fill", gravity: "face" },
-          { quality: "auto", fetch_format: "auto" },
-        ];
+    const transformation = [
+      { width: 400, height: 400, crop: "fill", gravity: "face" },
+      { quality: "auto", fetch_format: "auto" },
+    ];
 
     let settled = false;
     const finishReject = (err) => {

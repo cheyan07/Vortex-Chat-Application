@@ -105,12 +105,6 @@ export const updateVisibilitySchema = z.object({
   }),
 });
 
-export const updateThemeSchema = z.object({
-  theme: z.enum(["default", "cyberpunk", "ocean", "emerald", "sunset", "light"], {
-    error: "Invalid theme selection",
-  }),
-});
-
 export const paginationQuerySchema = z.object({
   page: z
     .string()

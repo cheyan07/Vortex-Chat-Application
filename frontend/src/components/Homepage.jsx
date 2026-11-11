@@ -87,7 +87,7 @@ const Homepage = () => {
     <div
       ref={shellRef}
       style={{ "--vortex-sidebar-width": `${sidebarWidth}px` }}
-      className={`w-full h-full flex overflow-hidden bg-black/25 backdrop-blur-xl vortex-shell ${
+      className={`w-full h-full flex overflow-hidden bg-gray-400 bg-clip-padding backdrop-filter backdrop-blur-lg bg-opacity-0 ${
         isResizing ? "select-none cursor-col-resize" : ""
       }`}
     >
@@ -111,17 +111,17 @@ const Homepage = () => {
         className="hidden md:flex items-center justify-center w-2 -mx-1 z-20 cursor-col-resize group relative flex-shrink-0 focus:outline-none"
       >
         <div
-          className={`w-[1px] h-full transition-colors duration-150 vortex-resizer-line ${
+          className={`w-[1px] h-full transition-colors duration-150 ${
             isResizing
-              ? "bg-purple-400"
-              : "bg-white/15 group-hover:bg-purple-400/80"
+              ? "bg-blue-400"
+              : "bg-slate-500 group-hover:bg-blue-400"
           }`}
         />
         <div
           className={`absolute w-1 h-10 rounded-full transition-all duration-150 ${
             isResizing
-              ? "bg-purple-300 opacity-100 scale-y-110 shadow-[0_0_8px_rgba(192,132,252,0.8)]"
-              : "bg-white/30 group-hover:bg-purple-300 opacity-40 group-hover:opacity-100"
+              ? "bg-blue-300 opacity-100 scale-y-110"
+              : "bg-slate-300/60 group-hover:bg-blue-300 opacity-40 group-hover:opacity-100"
           }`}
         />
       </div>

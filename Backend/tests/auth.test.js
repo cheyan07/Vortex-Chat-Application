@@ -113,7 +113,6 @@ describe("Authentication & Authorization REST API", () => {
     expect(profileRes.body.userName).toBe("alice_smith");
     expect(profileRes.body.password).toBeUndefined(); // Password must not be exposed!
     expect(profileRes.body.profilePhotoPublicId).toBeUndefined();
-    expect(profileRes.body.wallpaperPublicId).toBeUndefined();
   });
 
   test("POST /api/v1/user/register - returns readable Zod v4 validation message", async () => {
@@ -149,28 +148,7 @@ describe("Authentication & Authorization REST API", () => {
       .set("Cookie", loginRes.headers["set-cookie"]);
     expect(normalList.status).toBe(200);
     expect(normalList.body.length).toBe(1);
-    expect(normalList.body[0].theme).toBeUndefined();
-    expect(normalList.body[0].wallpaperPublicId).toBeUndefined();
-  });
-
-  test("PUT /api/v1/user/theme - validates theme values via Zod schema", async () => {
-    await request(app).post("/api/v1/user/register").send(testUser);
-    const loginRes = await request(app).post("/api/v1/user/login").send({
-      userName: testUser.userName,
-      password: testUser.password,
-    });
-
-    const invalidRes = await request(app)
-      .put("/api/v1/user/theme")
-      .set("Cookie", loginRes.headers["set-cookie"])
-      .send({ theme: "invalid_theme" });
-    expect(invalidRes.status).toBe(400);
-
-    const validRes = await request(app)
-      .put("/api/v1/user/theme")
-      .set("Cookie", loginRes.headers["set-cookie"])
-      .send({ theme: "cyberpunk" });
-    expect(validRes.status).toBe(200);
-    expect(validRes.body.theme).toBe("cyberpunk");
+    expect(normalList.body[0].password).toBeUndefined();
+    expect(normalList.body[0].profilePhotoPublicId).toBeUndefined();
   });
 });

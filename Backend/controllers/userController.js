@@ -112,8 +112,6 @@ export const login = async (req, res) => {
         gender: user.gender,
         profilePhoto: user.profilePhoto,
         profilePhotoVisibility: user.profilePhotoVisibility,
-        wallpaper: user.wallpaper || "",
-        theme: user.theme || "default",
       });
   } catch (error) {
     console.error("Login error:", error);
@@ -200,7 +198,7 @@ export const getProfile = async (req, res) => {
   try {
     const loggedInUserId = req.id;
     const currentUser = await User.findById(loggedInUserId).select(
-      "-password -profilePhotoPublicId -wallpaperPublicId"
+      "-password -profilePhotoPublicId"
     );
 
     if (!currentUser) {
@@ -230,7 +228,7 @@ export const updatePhotoVisibility = async (req, res) => {
       loggedInUserId,
       { profilePhotoVisibility: visibility },
       { returnDocument: "after" }
-    ).select("-password -profilePhotoPublicId -wallpaperPublicId");
+    ).select("-password -profilePhotoPublicId");
 
     if (!user) {
       return res.status(404).json({ success: false, message: "User not found" });
@@ -333,110 +331,6 @@ export const deleteProfilePhoto = async (req, res) => {
     });
   } catch (error) {
     console.error("deleteProfilePhoto error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
-  }
-};
-
-export const uploadWallpaper = async (req, res) => {
-  try {
-    const loggedInUserId = req.id;
-    if (!req.file) {
-      return res.status(400).json({
-        success: false,
-        message: "Please select an image file to upload as wallpaper",
-      });
-    }
-
-    const user = await User.findById(loggedInUserId);
-    if (!user) {
-      return res.status(404).json({ success: false, message: "User not found" });
-    }
-
-    const previousPublicId = user.wallpaperPublicId;
-    const uploadResult = await uploadToCloudinary(req.file.buffer, "vortex/wallpapers");
-
-    user.wallpaper = uploadResult.secure_url;
-    user.wallpaperPublicId = uploadResult.public_id;
-    await user.save();
-
-    if (previousPublicId && previousPublicId !== uploadResult.public_id) {
-      await deleteFromCloudinary(previousPublicId);
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: "Custom wallpaper uploaded successfully!",
-      wallpaper: user.wallpaper,
-    });
-  } catch (error) {
-    console.error("uploadWallpaper error:", error);
-    const statusCode =
-      error.statusCode ||
-      (error.http_code >= 400 && error.http_code < 500 ? error.http_code : 500);
-    return res.status(statusCode).json({
-      success: false,
-      message: error.message || "Failed to upload wallpaper",
-    });
-  }
-};
-
-export const deleteWallpaper = async (req, res) => {
-  try {
-    const loggedInUserId = req.id;
-    const user = await User.findById(loggedInUserId);
-    if (!user) {
-      return res.status(404).json({ success: false, message: "User not found" });
-    }
-
-    if (user.wallpaperPublicId) {
-      await deleteFromCloudinary(user.wallpaperPublicId);
-      user.wallpaperPublicId = "";
-    }
-
-    user.wallpaper = "";
-    await user.save();
-
-    return res.status(200).json({
-      success: true,
-      message: "Wallpaper reset to default anime wallpaper",
-      wallpaper: "",
-    });
-  } catch (error) {
-    console.error("deleteWallpaper error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
-  }
-};
-
-export const updateTheme = async (req, res) => {
-  try {
-    const loggedInUserId = req.id;
-    const { theme } = req.body || {};
-
-    const allowedThemes = ["default", "cyberpunk", "ocean", "emerald", "sunset", "light"];
-    if (!allowedThemes.includes(theme)) {
-      return res.status(400).json({
-        success: false,
-        message: `Invalid theme. Choose from: ${allowedThemes.join(", ")}`,
-      });
-    }
-
-    const user = await User.findByIdAndUpdate(
-      loggedInUserId,
-      { theme },
-      { returnDocument: "after" }
-    ).select("-password -profilePhotoPublicId -wallpaperPublicId");
-
-    if (!user) {
-      return res.status(404).json({ success: false, message: "User not found" });
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: `Theme updated to ${theme}`,
-      theme: user.theme,
-    });
-  } catch (error) {
-    console.error("updateTheme error:", error);
     return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
