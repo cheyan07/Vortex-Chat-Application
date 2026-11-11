@@ -77,16 +77,16 @@ const Sidebar = () => {
     <div
       className={`${
         selectedUser ? "hidden md:flex" : "flex"
-      } w-full md:w-80 border-r border-white/10 p-4 flex-col bg-black/35 backdrop-blur-2xl text-white vortex-sidebar`}
+      } w-full md:w-80 min-w-0 border-r md:border-r-0 border-white/10 p-4 flex-col bg-black/35 backdrop-blur-2xl text-white vortex-sidebar`}
     >
       {/* Header with User Info, Theme & Settings */}
-      <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/10">
+      <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-white/10">
         <div
           onClick={() => setShowSettingsModal(true)}
-          className="flex items-center gap-2.5 cursor-pointer hover:opacity-85 transition-opacity"
+          className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer hover:opacity-85 transition-opacity"
           title="Open Profile Settings"
         >
-          <div className="w-10 h-10 rounded-full border-2 border-purple-400 overflow-hidden shadow-md">
+          <div className="w-10 h-10 flex-shrink-0 rounded-full border-2 border-purple-400 overflow-hidden shadow-md">
             <img
               src={authUser?.profilePhoto || "https://tinyurl.com/3xcr7zdf"}
               alt="avatar"
@@ -95,15 +95,15 @@ const Sidebar = () => {
               }}
             />
           </div>
-          <div className="flex flex-col">
-            <span className="text-sm font-bold text-zinc-100 truncate max-w-[110px]">
+          <div className="flex flex-col min-w-0 flex-1">
+            <span className="text-sm font-bold text-zinc-100 truncate">
               {authUser?.fullName}
             </span>
-            <span className="text-[11px] text-purple-300 font-medium">@{authUser?.userName}</span>
+            <span className="text-[11px] text-purple-300 font-medium truncate">@{authUser?.userName}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-0.5 flex-shrink-0">
           <button
             type="button"
             onClick={() => setShowThemeModal(true)}

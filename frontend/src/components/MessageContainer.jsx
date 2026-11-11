@@ -27,7 +27,7 @@ const MessageContainer = () => {
   return (
     <>
       {selectedUser !== null ? (
-        <div className="flex-1 flex flex-col h-full bg-black/20 backdrop-blur-xl vortex-chat">
+        <div className="flex-1 min-w-0 flex flex-col h-full bg-black/20 backdrop-blur-xl vortex-chat">
           {/* Conversation Header */}
           <div className="flex justify-between items-center bg-black/35 backdrop-blur-2xl border-b border-white/10 px-4 md:px-5 py-3 vortex-header">
             <div className="flex gap-3 items-center">
@@ -122,7 +122,7 @@ const MessageContainer = () => {
           )}
         </div>
       ) : (
-        <div className="hidden md:flex flex-1 flex-col justify-center items-center p-8 bg-black/15 backdrop-blur-md text-center vortex-empty">
+        <div className="hidden md:flex flex-1 min-w-0 flex-col justify-center items-center p-8 bg-black/15 backdrop-blur-md text-center vortex-empty">
           <div className="w-24 h-24 rounded-3xl bg-white/10 backdrop-blur-xl flex items-center justify-center mb-5 border border-white/20 shadow-2xl animate-pulse">
             <span className="text-5xl">💬</span>
           </div>

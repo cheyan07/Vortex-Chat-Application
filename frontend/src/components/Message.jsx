@@ -44,20 +44,20 @@ const Message = ({ message }) => {
 
     if (message?.status === "READ") {
       return (
-        <span title="Read" className="text-cyan-400 font-bold ml-1 inline-flex items-center">
+        <span title="Read" className="text-cyan-300 font-bold inline-flex items-center">
           <IoCheckmarkDone className="w-3.5 h-3.5" />
         </span>
       );
     }
     if (message?.status === "DELIVERED") {
       return (
-        <span title="Delivered" className="text-zinc-400 font-bold ml-1 inline-flex items-center">
+        <span title="Delivered" className="text-purple-100 font-bold inline-flex items-center">
           <IoCheckmarkDone className="w-3.5 h-3.5" />
         </span>
       );
     }
     return (
-      <span title="Sent" className="text-zinc-500 font-bold ml-1 inline-flex items-center">
+      <span title="Sent" className="text-purple-100/75 font-bold inline-flex items-center">
         <IoCheckmark className="w-3.5 h-3.5" />
       </span>
     );
@@ -101,18 +101,28 @@ const Message = ({ message }) => {
         {/* Bubble */}
         <div
           onClick={() => setShowReactionMenu(!showReactionMenu)}
-          className={`chat-bubble cursor-pointer break-words relative transition-all ${
+          className={`chat-bubble cursor-pointer break-words relative transition-all min-h-0 px-3.5 py-2 max-w-full ${
             isSender
               ? "bg-gradient-to-r from-purple-600/85 to-indigo-600/85 backdrop-blur-md text-white shadow-lg border border-purple-400/30 vortex-bubble-me"
               : "bg-black/40 backdrop-blur-md text-zinc-100 border border-white/15 shadow-md vortex-bubble-them"
           }`}
         >
-          {message?.message}
+          <div className="text-[14px] leading-snug whitespace-pre-wrap break-words">
+            <span>{message?.message}</span>
+            {/* Exact-width invisible inline metadata reserves bottom-right room like WhatsApp */}
+            <span
+              aria-hidden="true"
+              className="invisible inline-flex items-center gap-1 whitespace-nowrap text-[10px] leading-none ml-2.5 select-none pointer-events-none"
+            >
+              <span>{formatTime(message?.createdAt)}</span>
+              {isSender && <IoCheckmark className="w-3.5 h-3.5 inline-block" />}
+            </span>
+          </div>
 
-          {/* Time & Delivery Status inside / beneath bubble */}
+          {/* WhatsApp-style Time & Delivery Status pinned at bottom-right of message */}
           <div
-            className={`text-[10px] mt-1 flex items-center justify-end gap-1 opacity-75 ${
-              isSender ? "text-purple-200" : "text-zinc-300"
+            className={`absolute right-3.5 bottom-1.5 inline-flex items-center gap-1 whitespace-nowrap text-[10px] leading-none pointer-events-none ${
+              isSender ? "text-purple-100 opacity-85" : "text-zinc-300 opacity-80"
             }`}
           >
             <span>{formatTime(message?.createdAt)}</span>
