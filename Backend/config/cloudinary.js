@@ -14,7 +14,7 @@ cloudinary.config({
 export const uploadToCloudinary = (fileBuffer, folder = "vortex/avatars") => {
   return new Promise((resolve, reject) => {
     // If credentials are not configured, simulate in dev/test environment
-    if (!env.CLOUDINARY_CLOUD_NAME || !env.CLOUDINARY_API_KEY) {
+    if (!env.CLOUDINARY_CLOUD_NAME || !env.CLOUDINARY_API_KEY || !env.CLOUDINARY_API_SECRET) {
       console.warn("⚠️ Cloudinary credentials not configured; using data URI fallback");
       const base64Data = `data:image/jpeg;base64,${fileBuffer.toString("base64")}`;
       return resolve({
@@ -23,14 +23,22 @@ export const uploadToCloudinary = (fileBuffer, folder = "vortex/avatars") => {
       });
     }
 
+    const isWallpaper = folder.includes("wallpaper");
+    const transformation = isWallpaper
+      ? [
+          { width: 1920, height: 1080, crop: "limit" },
+          { quality: "auto", fetch_format: "auto" },
+        ]
+      : [
+          { width: 400, height: 400, crop: "fill", gravity: "face" },
+          { quality: "auto", fetch_format: "auto" },
+        ];
+
     const uploadStream = cloudinary.uploader.upload_stream(
       {
         folder,
         resource_type: "image",
-        transformation: [
-          { width: 400, height: 400, crop: "fill", gravity: "face" },
-          { quality: "auto", fetch_format: "auto" },
-        ],
+        transformation,
       },
       (error, result) => {
         if (error) return reject(error);
@@ -47,7 +55,7 @@ export const uploadToCloudinary = (fileBuffer, folder = "vortex/avatars") => {
  */
 export const deleteFromCloudinary = async (publicId) => {
   if (!publicId || publicId.startsWith("mock_")) return true;
-  if (!env.CLOUDINARY_CLOUD_NAME || !env.CLOUDINARY_API_KEY) return true;
+  if (!env.CLOUDINARY_CLOUD_NAME || !env.CLOUDINARY_API_KEY || !env.CLOUDINARY_API_SECRET) return true;
 
   try {
     const result = await cloudinary.uploader.destroy(publicId);

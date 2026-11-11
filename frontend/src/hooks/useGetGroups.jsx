@@ -22,10 +22,12 @@ const useGetGroups = () => {
       }
     };
 
-    if (authUser) {
+    if (authUser?._id) {
       fetchGroups();
+    } else {
+      dispatch(setGroups([]));
     }
-  }, [authUser, dispatch]);
+  }, [authUser?._id, dispatch]);
 };
 
 export default useGetGroups;

@@ -52,6 +52,12 @@ export const register = async (req, res) => {
       userId: newUser._id,
     });
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(400).json({
+        success: false,
+        message: "Username already exists, try different username!",
+      });
+    }
     console.error("Register error:", error);
     return res.status(500).json({ success: false, message: "Internal server error" });
   }
@@ -135,15 +141,33 @@ export const logout = (req, res) => {
   }
 };
 
+const PUBLIC_USER_PROJECTION =
+  "_id fullName userName gender profilePhoto profilePhotoVisibility createdAt updatedAt";
+
+const sanitizeUserForOtherViewer = (u) => {
+  const showPhoto = u.profilePhotoVisibility === "PUBLIC";
+  const defaultPhoto =
+    u.gender === "female"
+      ? "https://tinyurl.com/mr473d5w"
+      : "https://tinyurl.com/3xcr7zdf";
+  return {
+    ...u,
+    profilePhoto: showPhoto && u.profilePhoto ? u.profilePhoto : defaultPhoto,
+  };
+};
+
 export const getOtherUsers = async (req, res) => {
   try {
     const loggedInUserId = req.id;
-    const { page, limit, search } = req.query;
+    const { page, limit, search } = req.validatedQuery || req.query;
 
     const query = { _id: { $ne: loggedInUserId } };
 
     if (search && search.trim()) {
-      const searchRegex = new RegExp(search.trim(), "i");
+      const escapedSearch = search
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const searchRegex = new RegExp(escapedSearch, "i");
       query.$or = [{ fullName: searchRegex }, { userName: searchRegex }];
     }
 
@@ -152,41 +176,20 @@ export const getOtherUsers = async (req, res) => {
       const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
       const skip = (pageNum - 1) * limitNum;
 
-      const [users, total] = await Promise.all([
-        User.find(query).select("-password").skip(skip).limit(limitNum).lean(),
-        User.countDocuments(query),
-      ]);
+      const users = await User.find(query)
+        .select(PUBLIC_USER_PROJECTION)
+        .skip(skip)
+        .limit(limitNum)
+        .lean();
 
-      const sanitizedUsers = users.map((u) => {
-        const showPhoto = u.profilePhotoVisibility === "PUBLIC";
-        const defaultPhoto =
-          u.gender === "female"
-            ? "https://tinyurl.com/mr473d5w"
-            : "https://tinyurl.com/3xcr7zdf";
-        return {
-          ...u,
-          profilePhoto: showPhoto && u.profilePhoto ? u.profilePhoto : defaultPhoto,
-        };
-      });
-
-      return res.status(200).json(sanitizedUsers);
+      return res.status(200).json(users.map(sanitizeUserForOtherViewer));
     }
 
-    const otherUsers = await User.find(query).select("-password").lean();
+    const otherUsers = await User.find(query)
+      .select(PUBLIC_USER_PROJECTION)
+      .lean();
 
-    const sanitizedUsers = otherUsers.map((u) => {
-      const showPhoto = u.profilePhotoVisibility === "PUBLIC";
-      const defaultPhoto =
-        u.gender === "female"
-          ? "https://tinyurl.com/mr473d5w"
-          : "https://tinyurl.com/3xcr7zdf";
-      return {
-        ...u,
-        profilePhoto: showPhoto && u.profilePhoto ? u.profilePhoto : defaultPhoto,
-      };
-    });
-
-    return res.status(200).json(sanitizedUsers);
+    return res.status(200).json(otherUsers.map(sanitizeUserForOtherViewer));
   } catch (error) {
     console.error("getOtherUsers error:", error);
     return res.status(500).json({ success: false, message: "Internal server error" });
@@ -196,7 +199,9 @@ export const getOtherUsers = async (req, res) => {
 export const getProfile = async (req, res) => {
   try {
     const loggedInUserId = req.id;
-    const currentUser = await User.findById(loggedInUserId).select("-password");
+    const currentUser = await User.findById(loggedInUserId).select(
+      "-password -profilePhotoPublicId -wallpaperPublicId"
+    );
 
     if (!currentUser) {
       return res.status(404).json({ success: false, message: "User not found" });
@@ -225,7 +230,11 @@ export const updatePhotoVisibility = async (req, res) => {
       loggedInUserId,
       { profilePhotoVisibility: visibility },
       { returnDocument: "after" }
-    ).select("-password");
+    ).select("-password -profilePhotoPublicId -wallpaperPublicId");
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
 
     return res.status(200).json({
       success: true,
@@ -394,7 +403,7 @@ export const deleteWallpaper = async (req, res) => {
 export const updateTheme = async (req, res) => {
   try {
     const loggedInUserId = req.id;
-    const { theme } = req.body;
+    const { theme } = req.body || {};
 
     const allowedThemes = ["default", "cyberpunk", "ocean", "emerald", "sunset", "light"];
     if (!allowedThemes.includes(theme)) {
@@ -408,7 +417,11 @@ export const updateTheme = async (req, res) => {
       loggedInUserId,
       { theme },
       { returnDocument: "after" }
-    ).select("-password");
+    ).select("-password -profilePhotoPublicId -wallpaperPublicId");
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
 
     return res.status(200).json({
       success: true,

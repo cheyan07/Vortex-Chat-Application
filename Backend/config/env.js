@@ -22,7 +22,7 @@ if (!parsed.success) {
     process.env.PORT = process.env.PORT || "5001";
     process.env.CLIENT_URL = process.env.CLIENT_URL || "http://localhost:3000";
   } else {
-    console.error("❌ Invalid environment variables:", parsed.error.format());
+    console.error("❌ Invalid environment variables:", parsed.error.issues);
     if (!process.env.JWT_SECRET_KEY || !process.env.MONGO_URI) {
       console.warn("⚠️ Warning: Critical environment variables (JWT_SECRET_KEY or MONGO_URI) missing.");
     }
@@ -63,5 +63,7 @@ export const corsOriginHandler = (origin, callback) => {
   if (!env.isProduction && devOrigins.includes(normalized)) {
     return callback(null, true);
   }
-  return callback(new Error(`Origin ${origin} not allowed by CORS`), false);
+  const err = new Error(`Origin ${origin} not allowed by CORS`);
+  err.statusCode = 403;
+  return callback(err, false);
 };

@@ -200,5 +200,45 @@ describe("Group Conversations & Role-Based Access Control (RBAC)", () => {
 
     expect(sendRes.status).toBe(403);
   });
+
+  test("Rejects invalid member ObjectIds (400), handles simultaneous group sends without VersionError, and isolates 2-person group from DM", async () => {
+    const createRes = await request(app)
+      .post("/api/v1/group")
+      .set("Cookie", adminCookie)
+      .send({
+        groupName: "Dual Core",
+        members: [memberUser._id],
+      });
+
+    const groupId = createRes.body.group._id;
+
+    // Invalid member ID must return 400 (not 500 CastError)
+    const badMemberRes = await request(app)
+      .post(`/api/v1/group/${groupId}/members`)
+      .set("Cookie", adminCookie)
+      .send({ members: ["not-an-object-id"] });
+    expect(badMemberRes.status).toBe(400);
+
+    // Parallel group sends from both members must not throw Mongoose VersionError
+    const [gMsg1, gMsg2] = await Promise.all([
+      request(app)
+        .post(`/api/v1/message/send/${groupId}`)
+        .set("Cookie", adminCookie)
+        .send({ message: "Concurrent group message 1" }),
+      request(app)
+        .post(`/api/v1/message/send/${groupId}`)
+        .set("Cookie", memberCookie)
+        .send({ message: "Concurrent group message 2" }),
+    ]);
+    expect(gMsg1.status).toBe(200);
+    expect(gMsg2.status).toBe(200);
+
+    // Direct message query between adminUser and memberUser must NOT return the 2-member GROUP messages
+    const dmRes = await request(app)
+      .get(`/api/v1/message/${memberUser._id}`)
+      .set("Cookie", adminCookie);
+    expect(dmRes.status).toBe(200);
+    expect(dmRes.body.length).toBe(0);
+  });
 });
 

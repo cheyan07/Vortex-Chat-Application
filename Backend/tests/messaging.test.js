@@ -183,5 +183,44 @@ describe("Messaging REST API & Race Condition Hardening", () => {
     expect(removeRes.status).toBe(200);
     expect(removeRes.body.reactions.length).toBe(0);
   });
+
+  test("Rejects self-messaging (400) and nonexistent recipient IDs (404)", async () => {
+    const selfRes = await request(app)
+      .post(`/api/v1/message/send/${user1._id}`)
+      .set("Cookie", user1Cookie)
+      .send({ message: "Talking to myself" });
+    expect(selfRes.status).toBe(400);
+
+    const fakeId = "64b1f2c3a4d5e6f7a8b9c0d1";
+    const missingRes = await request(app)
+      .post(`/api/v1/message/send/${fakeId}`)
+      .set("Cookie", user1Cookie)
+      .send({ message: "Hello nobody" });
+    expect(missingRes.status).toBe(404);
+  });
+
+  test("Rejects removeReaction from non-participant (403)", async () => {
+    const sendRes = await request(app)
+      .post(`/api/v1/message/send/${user2._id}`)
+      .set("Cookie", user1Cookie)
+      .send({ message: "Private DM" });
+
+    await request(app).post("/api/v1/user/register").send({
+      fullName: "Intruder Three",
+      userName: "intruder_three",
+      password: "Password123!",
+      confirmPassword: "Password123!",
+      gender: "other",
+    });
+    const login3 = await request(app).post("/api/v1/user/login").send({
+      userName: "intruder_three",
+      password: "Password123!",
+    });
+
+    const delRes = await request(app)
+      .delete(`/api/v1/message/${sendRes.body.newMessage._id}/react`)
+      .set("Cookie", login3.headers["set-cookie"]);
+    expect(delRes.status).toBe(403);
+  });
 });
 

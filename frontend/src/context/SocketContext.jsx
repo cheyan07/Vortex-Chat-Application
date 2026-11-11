@@ -24,13 +24,16 @@ export const SocketProvider = ({ children }) => {
   const { authUser } = useSelector((store) => store.user);
   const dispatch = useDispatch();
 
+  const authUserId = authUser?._id;
+  const authToken = authUser?.token;
+
   useEffect(() => {
-    if (authUser) {
+    if (authUserId) {
       const apiUrl = process.env.REACT_APP_API_URL || "http://localhost:8080";
       const newSocket = io(apiUrl, {
         withCredentials: true,
         auth: {
-          token: authUser?.token,
+          token: authToken,
         },
         transports: ["websocket", "polling"],
       });
@@ -102,7 +105,7 @@ export const SocketProvider = ({ children }) => {
       });
       dispatch(setOnlineUsers([]));
     }
-  }, [authUser, dispatch]);
+  }, [authUserId, authToken, dispatch]);
 
   return (
     <SocketContext.Provider value={socket}>

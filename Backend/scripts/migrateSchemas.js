@@ -1,12 +1,10 @@
 import mongoose from "mongoose";
-import dotenv from "dotenv";
+import { env } from "../config/env.js";
 import User from "../models/userModel.js";
 import Conversation from "../models/conversationModel.js";
 import Message from "../models/messageModel.js";
 
-dotenv.config({});
-
-const MONGO_URI = process.env.MONGO_URI || "mongodb://127.0.0.1:27017/vortex";
+const MONGO_URI = env.MONGO_URI;
 
 async function runMigration() {
   try {

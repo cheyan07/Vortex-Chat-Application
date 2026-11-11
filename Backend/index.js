@@ -4,7 +4,7 @@ import cors from "cors";
 import helmet from "helmet";
 
 import { env, corsOriginHandler } from "./config/env.js";
-import connectDB from "./config/database.js";
+import connectDB, { isDatabaseConnected, getDatabaseState } from "./config/database.js";
 import userRoute from "./routes/userRoute.js";
 import messageRoute from "./routes/messageRoute.js";
 import groupRoute from "./routes/groupRoute.js";
@@ -39,7 +39,25 @@ app.use("/api", apiLimiter);
 
 // Health check endpoint
 app.get("/api/health", (req, res) => {
-  res.status(200).json({ status: "ok", timestamp: new Date().toISOString() });
+  const dbReady = isDatabaseConnected();
+  res.status(200).json({
+    status: dbReady ? "ok" : "degraded",
+    database: dbReady ? "connected" : "disconnected",
+    dbState: getDatabaseState(),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Fail fast with 503 if database is disconnected instead of hanging on Mongoose buffering
+app.use("/api/v1", (req, res, next) => {
+  if (!isDatabaseConnected()) {
+    return res.status(503).json({
+      success: false,
+      message:
+        "Database is temporarily unavailable. Check MongoDB connection and Atlas IP whitelist.",
+    });
+  }
+  next();
 });
 
 // Routes
@@ -72,6 +90,20 @@ app.use((err, req, res, next) => {
     });
   }
 
+  if (err.name === "CastError") {
+    return res.status(400).json({
+      success: false,
+      message: `Invalid ${err.path || "identifier"} format`,
+    });
+  }
+
+  if (err.name === "ValidationError") {
+    return res.status(400).json({
+      success: false,
+      message: err.message || "Database validation failed",
+    });
+  }
+
   const statusCode = err.statusCode || 500;
   if (statusCode >= 500) {
     console.error("Unhandled Application Error:", err);
@@ -84,11 +116,39 @@ app.use((err, req, res, next) => {
 
 const PORT = env.PORT;
 
-if (process.env.NODE_ENV !== "test") {
-  server.listen(PORT, async () => {
+const DB_RETRY_INTERVAL_MS = 15000;
+
+const startServer = async () => {
+  try {
     await connectDB();
+  } catch {
+    console.warn(
+      `⚠️ Starting server in degraded mode; retrying database connection every ${
+        DB_RETRY_INTERVAL_MS / 1000
+      }s...`
+    );
+    const retryTimer = setInterval(async () => {
+      if (isDatabaseConnected()) {
+        clearInterval(retryTimer);
+        return;
+      }
+      try {
+        await connectDB();
+        clearInterval(retryTimer);
+      } catch {
+        // Error details already logged in connectDB
+      }
+    }, DB_RETRY_INTERVAL_MS);
+    retryTimer.unref?.();
+  }
+
+  server.listen(PORT, () => {
     console.log(`🚀 Vortex Server listening at port ${PORT} [${env.NODE_ENV}]`);
   });
+};
+
+if (process.env.NODE_ENV !== "test") {
+  startServer();
 }
 
 export default app;

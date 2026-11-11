@@ -63,7 +63,11 @@ export const registerSocketHandlers = (io, socket) => {
 
         activeTypingTargets.set(`conv:${conversationId}`, { conversationId });
         socket.to(`conversation:${conversationId}`).emit("userTyping", payload);
-      } else if (receiverId && isValidObjectId(receiverId)) {
+      } else if (
+        receiverId &&
+        isValidObjectId(receiverId) &&
+        receiverId.toString() !== currentUserId
+      ) {
         activeTypingTargets.set(`user:${receiverId}`, { receiverId });
         socket.to(`user:${receiverId}`).emit("userTyping", payload);
       }
@@ -138,21 +142,26 @@ export const registerSocketHandlers = (io, socket) => {
       }).select("_id");
       const authorizedConvSet = new Set(authorizedConvs.map((c) => c._id.toString()));
 
-      const updatedIds = [];
-      const sendersToNotify = new Set();
+      const authorizedMessages = messagesToUpdate.filter((msg) =>
+        authorizedConvSet.has(msg.conversationId.toString())
+      );
+      if (authorizedMessages.length === 0) return;
 
-      for (const msg of messagesToUpdate) {
-        if (!authorizedConvSet.has(msg.conversationId.toString())) continue;
-        msg.status = "DELIVERED";
-        if (!msg.deliveryMetadata.some((d) => d.userId?.toString() === currentUserId)) {
-          msg.deliveryMetadata.push({ userId: currentUserId, deliveredAt: now });
-        }
-        await msg.save();
-        updatedIds.push(msg._id);
-        sendersToNotify.add(msg.senderId.toString());
-      }
+      const updatedIds = authorizedMessages.map((m) => m._id);
+      const sendersToNotify = new Set(
+        authorizedMessages.map((m) => m.senderId.toString())
+      );
 
-      if (updatedIds.length === 0) return;
+      await Promise.all([
+        Message.updateMany(
+          { _id: { $in: updatedIds }, status: "SENT" },
+          { $set: { status: "DELIVERED" } }
+        ),
+        Message.updateMany(
+          { _id: { $in: updatedIds }, "deliveryMetadata.userId": { $ne: currentUserId } },
+          { $push: { deliveryMetadata: { userId: currentUserId, deliveredAt: now } } }
+        ),
+      ]);
 
       for (const senderId of sendersToNotify) {
         io.to(`user:${senderId}`).emit("messagesDelivered", {
@@ -203,24 +212,30 @@ export const registerSocketHandlers = (io, socket) => {
       }).select("_id");
       const authorizedConvSet = new Set(authorizedConvs.map((c) => c._id.toString()));
 
-      const updatedIds = [];
-      const sendersToNotify = new Set();
+      const authorizedMessages = unreadMessages.filter((msg) =>
+        authorizedConvSet.has(msg.conversationId.toString())
+      );
+      if (authorizedMessages.length === 0) return;
 
-      for (const msg of unreadMessages) {
-        if (!authorizedConvSet.has(msg.conversationId.toString())) continue;
-        msg.status = "READ";
-        if (!msg.readMetadata.some((r) => r.userId?.toString() === currentUserId)) {
-          msg.readMetadata.push({ userId: currentUserId, readAt: now });
-        }
-        if (!msg.deliveryMetadata.some((d) => d.userId?.toString() === currentUserId)) {
-          msg.deliveryMetadata.push({ userId: currentUserId, deliveredAt: now });
-        }
-        await msg.save();
-        updatedIds.push(msg._id);
-        sendersToNotify.add(msg.senderId.toString());
-      }
+      const updatedIds = authorizedMessages.map((m) => m._id);
+      const sendersToNotify = new Set(
+        authorizedMessages.map((m) => m.senderId.toString())
+      );
 
-      if (updatedIds.length === 0) return;
+      await Promise.all([
+        Message.updateMany(
+          { _id: { $in: updatedIds }, status: { $ne: "READ" } },
+          { $set: { status: "READ" } }
+        ),
+        Message.updateMany(
+          { _id: { $in: updatedIds }, "readMetadata.userId": { $ne: currentUserId } },
+          { $push: { readMetadata: { userId: currentUserId, readAt: now } } }
+        ),
+        Message.updateMany(
+          { _id: { $in: updatedIds }, "deliveryMetadata.userId": { $ne: currentUserId } },
+          { $push: { deliveryMetadata: { userId: currentUserId, deliveredAt: now } } }
+        ),
+      ]);
 
       for (const senderId of sendersToNotify) {
         io.to(`user:${senderId}`).emit("messagesRead", {
@@ -266,7 +281,7 @@ export const registerSocketHandlers = (io, socket) => {
       }
 
       const existingReactionIndex = message.reactions.findIndex(
-        (r) => r.userId.toString() === currentUserId
+        (r) => r.userId?.toString() === currentUserId
       );
 
       if (existingReactionIndex > -1) {
@@ -319,7 +334,7 @@ export const registerSocketHandlers = (io, socket) => {
       }
 
       message.reactions = message.reactions.filter(
-        (r) => r.userId.toString() !== currentUserId
+        (r) => r.userId?.toString() !== currentUserId
       );
       await message.save();
 

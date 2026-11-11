@@ -7,7 +7,7 @@ import { io } from "../socket/socket.js";
  */
 const isUserAdmin = (conversation, userId) => {
   const meta = conversation.participantsMeta?.find(
-    (p) => p.user.toString() === userId.toString()
+    (p) => p.user?.toString() === userId.toString()
   );
   return meta?.role === "GROUP_ADMIN";
 };
@@ -18,7 +18,7 @@ const isUserAdmin = (conversation, userId) => {
 export const createGroup = async (req, res) => {
   try {
     const creatorId = req.id;
-    const { groupName, groupDescription = "", members = [], groupPhoto = "" } = req.body;
+    const { groupName, groupDescription = "", members = [], groupPhoto = "" } = req.body || {};
 
     if (!groupName || !groupName.trim()) {
       return res.status(400).json({
@@ -44,8 +44,8 @@ export const createGroup = async (req, res) => {
     const uniqueMemberIds = Array.from(memberSet);
 
     // Verify all members exist
-    const validUsers = await User.find({ _id: { $in: uniqueMemberIds } });
-    if (validUsers.length !== uniqueMemberIds.length) {
+    const validUsersCount = await User.countDocuments({ _id: { $in: uniqueMemberIds } });
+    if (validUsersCount !== uniqueMemberIds.length) {
       return res.status(400).json({
         success: false,
         message: "One or more selected members do not exist",
@@ -186,7 +186,7 @@ export const addMembers = async (req, res) => {
   try {
     const userId = req.id;
     const groupId = req.params.id;
-    const { members } = req.body;
+    const { members } = req.body || {};
 
     if (!members || !Array.isArray(members) || members.length === 0) {
       return res.status(400).json({
@@ -208,7 +208,9 @@ export const addMembers = async (req, res) => {
     }
 
     const existingParticipantIds = new Set(group.participants.map((p) => p.toString()));
-    const newMembersToAdd = members.filter((mId) => !existingParticipantIds.has(mId.toString()));
+    const newMembersToAdd = Array.from(
+      new Set(members.map((m) => m.toString()))
+    ).filter((mId) => !existingParticipantIds.has(mId));
 
     if (newMembersToAdd.length === 0) {
       return res.status(400).json({
@@ -218,8 +220,8 @@ export const addMembers = async (req, res) => {
     }
 
     // Verify valid users
-    const validUsers = await User.find({ _id: { $in: newMembersToAdd } });
-    if (validUsers.length !== newMembersToAdd.length) {
+    const validUsersCount = await User.countDocuments({ _id: { $in: newMembersToAdd } });
+    if (validUsersCount !== newMembersToAdd.length) {
       return res.status(400).json({
         success: false,
         message: "One or more specified users do not exist",

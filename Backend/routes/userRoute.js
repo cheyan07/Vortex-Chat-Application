@@ -20,6 +20,7 @@ import {
   registerSchema,
   loginSchema,
   updateVisibilitySchema,
+  updateThemeSchema,
   paginationQuerySchema,
 } from "../middleware/validator.js";
 
@@ -47,6 +48,6 @@ router
 
 router
   .route("/theme")
-  .put(isAuthenticated, updateTheme);
+  .put(isAuthenticated, validate({ body: updateThemeSchema }), updateTheme);
 
 export default router;

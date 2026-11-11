@@ -55,34 +55,38 @@ const messageSchema = new mongoose.Schema(
       index: true,
     },
     deliveryMetadata: [
-      {
-        userId: {
-          type: mongoose.Schema.Types.ObjectId,
-          ref: "User",
+      new mongoose.Schema(
+        {
+          userId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+          },
+          deliveredAt: {
+            type: Date,
+            default: Date.now,
+          },
         },
-        deliveredAt: {
-          type: Date,
-          default: Date.now,
-        },
-      },
+        { _id: false }
+      ),
     ],
     readMetadata: [
-      {
-        userId: {
-          type: mongoose.Schema.Types.ObjectId,
-          ref: "User",
+      new mongoose.Schema(
+        {
+          userId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+          },
+          readAt: {
+            type: Date,
+            default: Date.now,
+          },
         },
-        readAt: {
-          type: Date,
-          default: Date.now,
-        },
-      },
+        { _id: false }
+      ),
     ],
     reactions: [reactionSchema],
     idempotencyKey: {
       type: String,
-      sparse: true,
-      index: true,
     },
   },
   { timestamps: true }
@@ -90,6 +94,13 @@ const messageSchema = new mongoose.Schema(
 
 messageSchema.index({ conversationId: 1, createdAt: -1 });
 messageSchema.index({ senderId: 1, createdAt: -1 });
+messageSchema.index(
+  { senderId: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { idempotencyKey: { $type: "string" } },
+  }
+);
 
 const Message = mongoose.models.Message || mongoose.model("Message", messageSchema);
 export default Message;

@@ -14,6 +14,7 @@ import {
   validate,
   createGroupSchema,
   updateGroupSchema,
+  addMembersSchema,
   updateMemberRoleSchema,
   validateObjectIdParam,
 } from "../middleware/validator.js";
@@ -42,7 +43,12 @@ router
 // Add members
 router
   .route("/:id/members")
-  .post(isAuthenticated, validateObjectIdParam("id"), addMembers);
+  .post(
+    isAuthenticated,
+    validateObjectIdParam("id"),
+    validate({ body: addMembersSchema }),
+    addMembers
+  );
 
 // Remove member
 router

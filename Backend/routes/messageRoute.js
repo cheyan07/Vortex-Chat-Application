@@ -10,6 +10,7 @@ import {
   validate,
   sendMessageSchema,
   reactionSchema,
+  messageQuerySchema,
   validateObjectIdParam,
 } from "../middleware/validator.js";
 
@@ -26,7 +27,12 @@ router
 
 router
   .route("/:id")
-  .get(isAuthenticated, validateObjectIdParam("id"), getMessage);
+  .get(
+    isAuthenticated,
+    validateObjectIdParam("id"),
+    validate({ query: messageQuerySchema }),
+    getMessage
+  );
 
 router
   .route("/:id/react")

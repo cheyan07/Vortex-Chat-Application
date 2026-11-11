@@ -112,5 +112,65 @@ describe("Authentication & Authorization REST API", () => {
     expect(profileRes.status).toBe(200);
     expect(profileRes.body.userName).toBe("alice_smith");
     expect(profileRes.body.password).toBeUndefined(); // Password must not be exposed!
+    expect(profileRes.body.profilePhotoPublicId).toBeUndefined();
+    expect(profileRes.body.wallpaperPublicId).toBeUndefined();
+  });
+
+  test("POST /api/v1/user/register - returns readable Zod v4 validation message", async () => {
+    const res = await request(app).post("/api/v1/user/register").send({});
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe("Full name is required");
+  });
+
+  test("GET /api/v1/user - handles regex special characters in search safely without leaking private fields", async () => {
+    await request(app).post("/api/v1/user/register").send(testUser);
+    await request(app).post("/api/v1/user/register").send({
+      fullName: "Bob Builder",
+      userName: "bob_builder",
+      password: "Password123!",
+      confirmPassword: "Password123!",
+      gender: "male",
+    });
+
+    const loginRes = await request(app).post("/api/v1/user/login").send({
+      userName: testUser.userName,
+      password: testUser.password,
+    });
+
+    // Special regex characters must not throw SyntaxError 500
+    const badRegexSearch = await request(app)
+      .get("/api/v1/user?search=[(")
+      .set("Cookie", loginRes.headers["set-cookie"]);
+    expect(badRegexSearch.status).toBe(200);
+    expect(Array.isArray(badRegexSearch.body)).toBe(true);
+
+    const normalList = await request(app)
+      .get("/api/v1/user?search=Bob")
+      .set("Cookie", loginRes.headers["set-cookie"]);
+    expect(normalList.status).toBe(200);
+    expect(normalList.body.length).toBe(1);
+    expect(normalList.body[0].theme).toBeUndefined();
+    expect(normalList.body[0].wallpaperPublicId).toBeUndefined();
+  });
+
+  test("PUT /api/v1/user/theme - validates theme values via Zod schema", async () => {
+    await request(app).post("/api/v1/user/register").send(testUser);
+    const loginRes = await request(app).post("/api/v1/user/login").send({
+      userName: testUser.userName,
+      password: testUser.password,
+    });
+
+    const invalidRes = await request(app)
+      .put("/api/v1/user/theme")
+      .set("Cookie", loginRes.headers["set-cookie"])
+      .send({ theme: "invalid_theme" });
+    expect(invalidRes.status).toBe(400);
+
+    const validRes = await request(app)
+      .put("/api/v1/user/theme")
+      .set("Cookie", loginRes.headers["set-cookie"])
+      .send({ theme: "cyberpunk" });
+    expect(validRes.status).toBe(200);
+    expect(validRes.body.theme).toBe("cyberpunk");
   });
 });
