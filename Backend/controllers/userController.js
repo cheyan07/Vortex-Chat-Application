@@ -263,16 +263,16 @@ export const uploadProfilePhoto = async (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    // Delete previous image from Cloudinary if present
-    if (user.profilePhotoPublicId) {
-      await deleteFromCloudinary(user.profilePhotoPublicId);
-    }
-
+    const previousPublicId = user.profilePhotoPublicId;
     const uploadResult = await uploadToCloudinary(req.file.buffer, "vortex/avatars");
 
     user.profilePhoto = uploadResult.secure_url;
     user.profilePhotoPublicId = uploadResult.public_id;
     await user.save();
+
+    if (previousPublicId && previousPublicId !== uploadResult.public_id) {
+      await deleteFromCloudinary(previousPublicId);
+    }
 
     return res.status(200).json({
       success: true,
@@ -289,7 +289,10 @@ export const uploadProfilePhoto = async (req, res) => {
     });
   } catch (error) {
     console.error("uploadProfilePhoto error:", error);
-    return res.status(500).json({
+    const statusCode =
+      error.statusCode ||
+      (error.http_code >= 400 && error.http_code < 500 ? error.http_code : 500);
+    return res.status(statusCode).json({
       success: false,
       message: error.message || "Failed to upload profile photo",
     });
@@ -349,15 +352,16 @@ export const uploadWallpaper = async (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    if (user.wallpaperPublicId) {
-      await deleteFromCloudinary(user.wallpaperPublicId);
-    }
-
+    const previousPublicId = user.wallpaperPublicId;
     const uploadResult = await uploadToCloudinary(req.file.buffer, "vortex/wallpapers");
 
     user.wallpaper = uploadResult.secure_url;
     user.wallpaperPublicId = uploadResult.public_id;
     await user.save();
+
+    if (previousPublicId && previousPublicId !== uploadResult.public_id) {
+      await deleteFromCloudinary(previousPublicId);
+    }
 
     return res.status(200).json({
       success: true,
@@ -366,7 +370,10 @@ export const uploadWallpaper = async (req, res) => {
     });
   } catch (error) {
     console.error("uploadWallpaper error:", error);
-    return res.status(500).json({
+    const statusCode =
+      error.statusCode ||
+      (error.http_code >= 400 && error.http_code < 500 ? error.http_code : 500);
+    return res.status(statusCode).json({
       success: false,
       message: error.message || "Failed to upload wallpaper",
     });

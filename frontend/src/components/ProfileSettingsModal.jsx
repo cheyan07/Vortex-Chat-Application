@@ -4,6 +4,9 @@ import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
 import { updateAuthUserProfile } from "../redux/userSlice";
 
+const ALLOWED_AVATAR_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+
 const ProfileSettingsModal = ({ isOpen, onClose }) => {
   const { authUser } = useSelector((store) => store.user);
   const dispatch = useDispatch();
@@ -20,34 +23,57 @@ const ProfileSettingsModal = ({ isOpen, onClose }) => {
     if (!isOpen) {
       setSelectedFile(null);
       setPreviewUrl(null);
+      setLoading(false);
     }
   }, [authUser?.profilePhotoVisibility, isOpen]);
 
+  useEffect(() => {
+    return () => {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
+
   if (!isOpen) return null;
 
+  const getAuthConfig = (timeout = 30000) => ({
+    withCredentials: true,
+    timeout,
+    ...(authUser?.token
+      ? { headers: { Authorization: `Bearer ${authUser.token}` } }
+      : {}),
+  });
+
   const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        return toast.error("File size cannot exceed 5MB");
-      }
-      setSelectedFile(file);
-      setPreviewUrl(URL.createObjectURL(file));
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (!ALLOWED_AVATAR_TYPES.includes(file.type)) {
+      return toast.error("Invalid file type. Only JPEG, PNG, WEBP, and GIF images are allowed.");
     }
+    if (file.size > MAX_AVATAR_BYTES) {
+      return toast.error("File size cannot exceed 5MB");
+    }
+    setSelectedFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
   };
 
   const handleUploadPhoto = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || loading) return;
     const formData = new FormData();
     formData.append("image", selectedFile);
 
     setLoading(true);
     try {
       const apiUrl = process.env.REACT_APP_API_URL || "http://localhost:8080";
-      const res = await axios.post(`${apiUrl}/api/v1/user/profile-photo`, formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-        withCredentials: true,
-      });
+      // Let browser/Axios XHR set multipart/form-data Content-Type with its boundary automatically
+      const res = await axios.post(
+        `${apiUrl}/api/v1/user/profile-photo`,
+        formData,
+        getAuthConfig(60000)
+      );
 
       if (res.data?.success) {
         toast.success(res.data.message || "Profile photo updated!");
@@ -61,19 +87,22 @@ const ProfileSettingsModal = ({ isOpen, onClose }) => {
         setPreviewUrl(null);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to upload photo");
+      const msg =
+        err.code === "ECONNABORTED"
+          ? "Profile photo upload timed out. Please try again."
+          : err.response?.data?.message || err.message || "Failed to upload photo";
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
   };
 
   const handleResetPhoto = async () => {
+    if (loading) return;
     setLoading(true);
     try {
       const apiUrl = process.env.REACT_APP_API_URL || "http://localhost:8080";
-      const res = await axios.delete(`${apiUrl}/api/v1/user/profile-photo`, {
-        withCredentials: true,
-      });
+      const res = await axios.delete(`${apiUrl}/api/v1/user/profile-photo`, getAuthConfig());
 
       if (res.data?.success) {
         toast.success("Profile photo reset to default avatar");

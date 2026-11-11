@@ -83,6 +83,16 @@ app.use((err, req, res, next) => {
     return res.status(400).json({ success: false, message });
   }
 
+  if (
+    typeof err.message === "string" &&
+    (err.message.startsWith("Multipart:") || err.message === "Unexpected end of form")
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid multipart upload request. Please reselect the image and try again.",
+    });
+  }
+
   if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
     return res.status(400).json({
       success: false,

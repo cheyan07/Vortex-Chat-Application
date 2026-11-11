@@ -50,6 +50,9 @@ export const THEME_PRESETS = [
   },
 ];
 
+const ALLOWED_WALLPAPER_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const MAX_WALLPAPER_BYTES = 8 * 1024 * 1024;
+
 const ThemeModal = ({ isOpen, onClose }) => {
   const { authUser } = useSelector((store) => store.user);
   const dispatch = useDispatch();
@@ -58,16 +61,35 @@ const ThemeModal = ({ isOpen, onClose }) => {
   const [selectedWallpaperFile, setSelectedWallpaperFile] = useState(null);
   const [wallpaperPreview, setWallpaperPreview] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
 
   useEffect(() => {
     setCurrentTheme(authUser?.theme || "default");
     if (!isOpen) {
       setSelectedWallpaperFile(null);
       setWallpaperPreview(null);
+      setUploadError("");
+      setLoading(false);
     }
   }, [authUser?.theme, isOpen]);
 
+  useEffect(() => {
+    return () => {
+      if (wallpaperPreview) {
+        URL.revokeObjectURL(wallpaperPreview);
+      }
+    };
+  }, [wallpaperPreview]);
+
   if (!isOpen) return null;
+
+  const getAuthConfig = (timeout = 30000) => ({
+    withCredentials: true,
+    timeout,
+    ...(authUser?.token
+      ? { headers: { Authorization: `Bearer ${authUser.token}` } }
+      : {}),
+  });
 
   const handleSelectTheme = async (themeId) => {
     setCurrentTheme(themeId);
@@ -76,7 +98,7 @@ const ThemeModal = ({ isOpen, onClose }) => {
       const res = await axios.put(
         `${apiUrl}/api/v1/user/theme`,
         { theme: themeId },
-        { withCredentials: true }
+        getAuthConfig()
       );
       if (res.data?.success) {
         toast.success(`Theme updated to ${themeId}`);
@@ -88,49 +110,72 @@ const ThemeModal = ({ isOpen, onClose }) => {
   };
 
   const handleWallpaperFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (file.size > 8 * 1024 * 1024) {
-        return toast.error("Wallpaper file size cannot exceed 8MB");
-      }
-      setSelectedWallpaperFile(file);
-      setWallpaperPreview(URL.createObjectURL(file));
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (!ALLOWED_WALLPAPER_TYPES.includes(file.type)) {
+      const msg = "Invalid file type. Only JPEG, PNG, WEBP, and GIF images are allowed.";
+      setUploadError(msg);
+      return toast.error(msg);
     }
+
+    if (file.size > MAX_WALLPAPER_BYTES) {
+      const msg = "Wallpaper file size cannot exceed 8MB";
+      setUploadError(msg);
+      return toast.error(msg);
+    }
+
+    setUploadError("");
+    setSelectedWallpaperFile(file);
+    setWallpaperPreview(URL.createObjectURL(file));
   };
 
   const handleUploadWallpaper = async () => {
-    if (!selectedWallpaperFile) return;
+    if (!selectedWallpaperFile || loading) return;
     const formData = new FormData();
     formData.append("image", selectedWallpaperFile);
 
     setLoading(true);
+    setUploadError("");
     try {
       const apiUrl = process.env.REACT_APP_API_URL || "http://localhost:8080";
-      const res = await axios.post(`${apiUrl}/api/v1/user/wallpaper`, formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-        withCredentials: true,
-      });
+      // Let browser/Axios XHR set multipart/form-data Content-Type with its boundary automatically
+      const res = await axios.post(
+        `${apiUrl}/api/v1/user/wallpaper`,
+        formData,
+        getAuthConfig(60000)
+      );
 
-      if (res.data?.success) {
-        toast.success("Custom wallpaper uploaded successfully!");
+      if (res.data?.success && res.data?.wallpaper) {
+        toast.success(res.data.message || "Custom wallpaper uploaded successfully!");
         dispatch(updateAuthUserProfile({ wallpaper: res.data.wallpaper }));
         setSelectedWallpaperFile(null);
         setWallpaperPreview(null);
+      } else {
+        const msg = res.data?.message || "Server did not return a wallpaper URL.";
+        setUploadError(msg);
+        toast.error(msg);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to upload wallpaper");
+      const msg =
+        err.code === "ECONNABORTED"
+          ? "Wallpaper upload timed out. Try a smaller image or check your connection."
+          : err.response?.data?.message || err.message || "Failed to upload wallpaper";
+      setUploadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
   };
 
   const handleResetWallpaper = async () => {
+    if (loading) return;
     setLoading(true);
+    setUploadError("");
     try {
       const apiUrl = process.env.REACT_APP_API_URL || "http://localhost:8080";
-      const res = await axios.delete(`${apiUrl}/api/v1/user/wallpaper`, {
-        withCredentials: true,
-      });
+      const res = await axios.delete(`${apiUrl}/api/v1/user/wallpaper`, getAuthConfig());
 
       if (res.data?.success) {
         toast.success("Wallpaper reset to default anime wallpaper");
@@ -139,7 +184,9 @@ const ThemeModal = ({ isOpen, onClose }) => {
         setWallpaperPreview(null);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to reset wallpaper");
+      const msg = err.response?.data?.message || "Failed to reset wallpaper";
+      setUploadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -198,18 +245,27 @@ const ThemeModal = ({ isOpen, onClose }) => {
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent flex items-end p-3">
                 <span className="text-xs font-semibold text-white drop-shadow">
-                  {isCustomWallpaper ? "Custom Cloudinary Wallpaper" : "Default: Your Name Anime Wallpaper"}
+                  {wallpaperPreview
+                    ? "Preview ready — click Save to apply"
+                    : isCustomWallpaper
+                    ? "Custom Cloudinary Wallpaper"
+                    : "Default: Your Name Anime Wallpaper"}
                 </span>
               </div>
             </div>
 
             {/* Upload Buttons */}
             <div className="flex items-center gap-2">
-              <label className="btn btn-sm bg-purple-700/80 hover:bg-purple-600 text-white border-none cursor-pointer flex-1">
+              <label
+                className={`btn btn-sm bg-purple-700/80 hover:bg-purple-600 text-white border-none cursor-pointer flex-1 ${
+                  loading ? "opacity-60 pointer-events-none" : ""
+                }`}
+              >
                 Upload Custom Wallpaper
                 <input
                   type="file"
-                  accept="image/png, image/jpeg, image/webp"
+                  accept="image/png, image/jpeg, image/webp, image/gif"
+                  disabled={loading}
                   className="hidden"
                   onChange={handleWallpaperFileChange}
                 />
@@ -226,6 +282,11 @@ const ThemeModal = ({ isOpen, onClose }) => {
                 </button>
               )}
             </div>
+            {uploadError && (
+              <p className="text-xs text-rose-300 bg-rose-500/15 border border-rose-500/30 rounded-lg px-3 py-2">
+                {uploadError}
+              </p>
+            )}
             <p className="text-[11px] text-zinc-400">
               Upload any personal photo or illustration. Stored securely on Cloudinary and instantly synchronized.
             </p>

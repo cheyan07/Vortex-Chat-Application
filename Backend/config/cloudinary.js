@@ -34,18 +34,32 @@ export const uploadToCloudinary = (fileBuffer, folder = "vortex/avatars") => {
           { quality: "auto", fetch_format: "auto" },
         ];
 
+    let settled = false;
+    const finishReject = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err instanceof Error ? err : new Error(err?.message || "Cloudinary upload failed"));
+    };
+
     const uploadStream = cloudinary.uploader.upload_stream(
       {
         folder,
         resource_type: "image",
         transformation,
+        timeout: 60000,
       },
       (error, result) => {
-        if (error) return reject(error);
+        if (error) return finishReject(error);
+        if (!result?.secure_url) {
+          return finishReject(new Error("Cloudinary returned an incomplete upload response"));
+        }
+        if (settled) return;
+        settled = true;
         resolve(result);
       }
     );
 
+    uploadStream.on("error", finishReject);
     uploadStream.end(fileBuffer);
   });
 };

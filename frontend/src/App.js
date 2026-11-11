@@ -64,14 +64,35 @@ function App() {
   const { authUser } = useSelector((store) => store.user);
 
   // Dynamic wallpaper: custom Cloudinary upload OR default "Your Name" wallpaper
-  const activeWallpaper = authUser?.wallpaper || "/yourname_bg.jpg";
+  const rawWallpaper = typeof authUser?.wallpaper === "string" ? authUser.wallpaper.trim() : "";
+  const activeWallpaper = rawWallpaper || "/yourname_bg.jpg";
 
   useEffect(() => {
-    document.body.style.backgroundImage = `url("${activeWallpaper}")`;
-    document.body.style.backgroundSize = "cover";
-    document.body.style.backgroundPosition = "center";
-    document.body.style.backgroundRepeat = "no-repeat";
-    document.body.style.backgroundAttachment = "fixed";
+    let cancelled = false;
+    const applyWallpaper = (url) => {
+      const safeUrl = url.replace(/"/g, '\\"');
+      document.body.style.backgroundImage = `url("${safeUrl}")`;
+      document.body.style.backgroundSize = "cover";
+      document.body.style.backgroundPosition = "center";
+      document.body.style.backgroundRepeat = "no-repeat";
+      document.body.style.backgroundAttachment = "fixed";
+    };
+
+    if (activeWallpaper === "/yourname_bg.jpg") {
+      applyWallpaper("/yourname_bg.jpg");
+      return undefined;
+    }
+
+    applyWallpaper(activeWallpaper);
+    const img = new Image();
+    img.onerror = () => {
+      if (!cancelled) applyWallpaper("/yourname_bg.jpg");
+    };
+    img.src = activeWallpaper;
+
+    return () => {
+      cancelled = true;
+    };
   }, [activeWallpaper]);
 
   return (
