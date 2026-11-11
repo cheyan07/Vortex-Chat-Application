@@ -1,11 +1,18 @@
 import { useEffect } from "react";
 import axios from "axios";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { setOtherUsers } from "../redux/userSlice";
 
 const useGetOtherUsers = () => {
   const dispatch = useDispatch();
+  const { authUser } = useSelector((store) => store.user);
+
   useEffect(() => {
+    if (!authUser?._id) {
+      dispatch(setOtherUsers([]));
+      return;
+    }
+
     const fetchOtherUsers = async () => {
       try {
         axios.defaults.withCredentials = true;
@@ -14,11 +21,13 @@ const useGetOtherUsers = () => {
         
         dispatch(setOtherUsers(res.data));
       } catch (error) {
-        console.log(error);
+        if (error.response?.status !== 401) {
+          console.error("Failed to fetch users:", error);
+        }
       }
     };
     fetchOtherUsers();
-  }, [dispatch]);
+  }, [authUser?._id, dispatch]);
 };
 
 export default useGetOtherUsers;

@@ -3,27 +3,14 @@ import http from "http";
 import express from "express";
 import jwt from "jsonwebtoken";
 import * as cookie from "cookie";
-import { env } from "../config/env.js";
+import { env, corsOriginHandler } from "../config/env.js";
 
 const app = express();
 const server = http.createServer(app);
 
 const io = new Server(server, {
   cors: {
-    origin: (origin, callback) => {
-      // Allow requests with no origin (like mobile apps, curl, server-to-server)
-      if (!origin) return callback(null, true);
-      // Allow configured CLIENT_URL or localhost variants in development
-      if (
-        origin === env.CLIENT_URL ||
-        origin === "http://localhost:3000" ||
-        origin === "http://localhost:5173" ||
-        origin === "http://127.0.0.1:3000"
-      ) {
-        return callback(null, true);
-      }
-      return callback(null, true); // Permissive in dev, credentials verified by cookie/JWT
-    },
+    origin: corsOriginHandler,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     credentials: true,
   },

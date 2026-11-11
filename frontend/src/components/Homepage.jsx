@@ -4,7 +4,7 @@ import Sidebar from "./Sidebar.jsx";
 
 const Homepage = () => {
   return (
-    <div className="w-full h-full flex overflow-hidden bg-black/25 backdrop-blur-xl">
+    <div className="w-full h-full flex overflow-hidden bg-black/25 backdrop-blur-xl vortex-shell">
       <Sidebar />
       <MessageContainer />
     </div>

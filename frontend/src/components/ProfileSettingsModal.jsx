@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
@@ -14,6 +14,14 @@ const ProfileSettingsModal = ({ isOpen, onClose }) => {
     authUser?.profilePhotoVisibility || "PRIVATE"
   );
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setVisibility(authUser?.profilePhotoVisibility || "PRIVATE");
+    if (!isOpen) {
+      setSelectedFile(null);
+      setPreviewUrl(null);
+    }
+  }, [authUser?.profilePhotoVisibility, isOpen]);
 
   if (!isOpen) return null;
 

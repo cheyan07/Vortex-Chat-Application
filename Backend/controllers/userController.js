@@ -224,7 +224,7 @@ export const updatePhotoVisibility = async (req, res) => {
     const user = await User.findByIdAndUpdate(
       loggedInUserId,
       { profilePhotoVisibility: visibility },
-      { new: true }
+      { returnDocument: "after" }
     ).select("-password");
 
     return res.status(200).json({

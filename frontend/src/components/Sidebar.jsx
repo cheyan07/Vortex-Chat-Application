@@ -21,7 +21,7 @@ const Sidebar = () => {
   const [showThemeModal, setShowThemeModal] = useState(false);
 
   const navigate = useNavigate();
-  const { authUser, otherUsers, groups } = useSelector((store) => store.user);
+  const { authUser, otherUsers, groups, selectedUser } = useSelector((store) => store.user);
   const dispatch = useDispatch();
 
   const logoutHandler = async () => {
@@ -74,7 +74,11 @@ const Sidebar = () => {
   };
 
   return (
-    <div className="w-80 md:w-84 border-r border-white/10 p-4 flex flex-col bg-black/35 backdrop-blur-2xl text-white">
+    <div
+      className={`${
+        selectedUser ? "hidden md:flex" : "flex"
+      } w-full md:w-80 border-r border-white/10 p-4 flex-col bg-black/35 backdrop-blur-2xl text-white vortex-sidebar`}
+    >
       {/* Header with User Info, Theme & Settings */}
       <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/10">
         <div

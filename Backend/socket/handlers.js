@@ -1,17 +1,21 @@
+import mongoose from "mongoose";
 import Conversation from "../models/conversationModel.js";
 import Message from "../models/messageModel.js";
 
-export const registerSocketHandlers = (io, socket, userSocketMap) => {
+const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
+
+export const registerSocketHandlers = (io, socket) => {
   const currentUserId = socket.userId;
+  // Track active typing targets to clean up automatically on disconnect
+  const activeTypingTargets = new Map();
 
   // -------------------------------------------------------------
   // 1. Join Conversation Room
   // -------------------------------------------------------------
   socket.on("joinConversation", async (conversationId) => {
     try {
-      if (!conversationId) return;
+      if (!conversationId || !isValidObjectId(conversationId)) return;
 
-      // Validate that the user is actually a participant of this conversation
       const conversation = await Conversation.findOne({
         _id: conversationId,
         participants: currentUserId,
@@ -38,10 +42,39 @@ export const registerSocketHandlers = (io, socket, userSocketMap) => {
   });
 
   // -------------------------------------------------------------
-  // 3. Typing Indicators (Conversation Scoped)
+  // 3. Typing Indicators (Conversation Scoped + Disconnect Cleanup)
   // -------------------------------------------------------------
-  socket.on("typing", async ({ conversationId, receiverId }) => {
+  socket.on("typing", async (data = {}) => {
     try {
+      const { conversationId, receiverId } = data || {};
+      if (!conversationId && !receiverId) return;
+
+      const payload = {
+        userId: currentUserId,
+        conversationId,
+      };
+
+      if (conversationId && isValidObjectId(conversationId)) {
+        const isMember = await Conversation.exists({
+          _id: conversationId,
+          participants: currentUserId,
+        });
+        if (!isMember) return;
+
+        activeTypingTargets.set(`conv:${conversationId}`, { conversationId });
+        socket.to(`conversation:${conversationId}`).emit("userTyping", payload);
+      } else if (receiverId && isValidObjectId(receiverId)) {
+        activeTypingTargets.set(`user:${receiverId}`, { receiverId });
+        socket.to(`user:${receiverId}`).emit("userTyping", payload);
+      }
+    } catch (err) {
+      console.error("Error broadcasting typing event:", err);
+    }
+  });
+
+  socket.on("stopTyping", async (data = {}) => {
+    try {
+      const { conversationId, receiverId } = data || {};
       if (!conversationId && !receiverId) return;
 
       const payload = {
@@ -50,27 +83,10 @@ export const registerSocketHandlers = (io, socket, userSocketMap) => {
       };
 
       if (conversationId) {
-        // Broadcast to conversation room except current sender
-        socket.to(`conversation:${conversationId}`).emit("userTyping", payload);
-      } else if (receiverId) {
-        // Broadcast to receiver's user room
-        socket.to(`user:${receiverId}`).emit("userTyping", payload);
-      }
-    } catch (err) {
-      console.error("Error broadcasting typing event:", err);
-    }
-  });
-
-  socket.on("stopTyping", async ({ conversationId, receiverId }) => {
-    try {
-      const payload = {
-        userId: currentUserId,
-        conversationId,
-      };
-
-      if (conversationId) {
+        activeTypingTargets.delete(`conv:${conversationId}`);
         socket.to(`conversation:${conversationId}`).emit("userStoppedTyping", payload);
       } else if (receiverId) {
+        activeTypingTargets.delete(`user:${receiverId}`);
         socket.to(`user:${receiverId}`).emit("userStoppedTyping", payload);
       }
     } catch (err) {
@@ -78,27 +94,55 @@ export const registerSocketHandlers = (io, socket, userSocketMap) => {
     }
   });
 
+  // Clear any stuck typing states when socket disconnects
+  socket.on("disconnect", () => {
+    for (const target of activeTypingTargets.values()) {
+      const payload = {
+        userId: currentUserId,
+        conversationId: target.conversationId,
+      };
+      if (target.conversationId) {
+        socket.to(`conversation:${target.conversationId}`).emit("userStoppedTyping", payload);
+      } else if (target.receiverId) {
+        socket.to(`user:${target.receiverId}`).emit("userStoppedTyping", payload);
+      }
+    }
+    activeTypingTargets.clear();
+  });
+
   // -------------------------------------------------------------
   // 4. Message Delivery Receipts
   // -------------------------------------------------------------
-  socket.on("markDelivered", async ({ messageIds }) => {
+  socket.on("markDelivered", async (data = {}) => {
     try {
+      const { messageIds } = data || {};
       if (!messageIds || !Array.isArray(messageIds) || messageIds.length === 0) return;
 
+      const validIds = messageIds.filter(isValidObjectId);
+      if (validIds.length === 0) return;
+
       const now = new Date();
-      // Update messages where this user is receiver and not yet marked delivered
       const messagesToUpdate = await Message.find({
-        _id: { $in: messageIds },
+        _id: { $in: validIds },
         senderId: { $ne: currentUserId },
         status: "SENT",
       });
 
       if (messagesToUpdate.length === 0) return;
 
+      // Verify user belongs to the conversations of these messages
+      const convIds = [...new Set(messagesToUpdate.map((m) => m.conversationId.toString()))];
+      const authorizedConvs = await Conversation.find({
+        _id: { $in: convIds },
+        participants: currentUserId,
+      }).select("_id");
+      const authorizedConvSet = new Set(authorizedConvs.map((c) => c._id.toString()));
+
       const updatedIds = [];
       const sendersToNotify = new Set();
 
       for (const msg of messagesToUpdate) {
+        if (!authorizedConvSet.has(msg.conversationId.toString())) continue;
         msg.status = "DELIVERED";
         if (!msg.deliveryMetadata.some((d) => d.userId?.toString() === currentUserId)) {
           msg.deliveryMetadata.push({ userId: currentUserId, deliveredAt: now });
@@ -108,7 +152,8 @@ export const registerSocketHandlers = (io, socket, userSocketMap) => {
         sendersToNotify.add(msg.senderId.toString());
       }
 
-      // Notify senders in real time
+      if (updatedIds.length === 0) return;
+
       for (const senderId of sendersToNotify) {
         io.to(`user:${senderId}`).emit("messagesDelivered", {
           messageIds: updatedIds,
@@ -124,18 +169,26 @@ export const registerSocketHandlers = (io, socket, userSocketMap) => {
   // -------------------------------------------------------------
   // 5. Message Read Receipts
   // -------------------------------------------------------------
-  socket.on("markRead", async ({ conversationId, messageIds }) => {
+  socket.on("markRead", async (data = {}) => {
     try {
+      const { conversationId, messageIds } = data || {};
       const now = new Date();
-      let query = {
+      const query = {
         senderId: { $ne: currentUserId },
         status: { $ne: "READ" },
       };
 
-      if (conversationId) {
+      if (conversationId && isValidObjectId(conversationId)) {
+        const isMember = await Conversation.exists({
+          _id: conversationId,
+          participants: currentUserId,
+        });
+        if (!isMember) return;
         query.conversationId = conversationId;
       } else if (messageIds && Array.isArray(messageIds) && messageIds.length > 0) {
-        query._id = { $in: messageIds };
+        const validIds = messageIds.filter(isValidObjectId);
+        if (validIds.length === 0) return;
+        query._id = { $in: validIds };
       } else {
         return;
       }
@@ -143,15 +196,22 @@ export const registerSocketHandlers = (io, socket, userSocketMap) => {
       const unreadMessages = await Message.find(query);
       if (unreadMessages.length === 0) return;
 
+      const convIds = [...new Set(unreadMessages.map((m) => m.conversationId.toString()))];
+      const authorizedConvs = await Conversation.find({
+        _id: { $in: convIds },
+        participants: currentUserId,
+      }).select("_id");
+      const authorizedConvSet = new Set(authorizedConvs.map((c) => c._id.toString()));
+
       const updatedIds = [];
       const sendersToNotify = new Set();
 
       for (const msg of unreadMessages) {
+        if (!authorizedConvSet.has(msg.conversationId.toString())) continue;
         msg.status = "READ";
         if (!msg.readMetadata.some((r) => r.userId?.toString() === currentUserId)) {
           msg.readMetadata.push({ userId: currentUserId, readAt: now });
         }
-        // Also ensure delivered status is present
         if (!msg.deliveryMetadata.some((d) => d.userId?.toString() === currentUserId)) {
           msg.deliveryMetadata.push({ userId: currentUserId, deliveredAt: now });
         }
@@ -160,7 +220,8 @@ export const registerSocketHandlers = (io, socket, userSocketMap) => {
         sendersToNotify.add(msg.senderId.toString());
       }
 
-      // Notify senders
+      if (updatedIds.length === 0) return;
+
       for (const senderId of sendersToNotify) {
         io.to(`user:${senderId}`).emit("messagesRead", {
           messageIds: updatedIds,
@@ -170,7 +231,6 @@ export const registerSocketHandlers = (io, socket, userSocketMap) => {
         });
       }
 
-      // Also update conversation room
       if (conversationId) {
         socket.to(`conversation:${conversationId}`).emit("conversationRead", {
           conversationId,
@@ -187,14 +247,14 @@ export const registerSocketHandlers = (io, socket, userSocketMap) => {
   // -------------------------------------------------------------
   // 6. Message Reactions
   // -------------------------------------------------------------
-  socket.on("addReaction", async ({ messageId, emoji }) => {
+  socket.on("addReaction", async (data = {}) => {
     try {
-      if (!messageId || !emoji) return;
+      const { messageId, emoji } = data || {};
+      if (!messageId || !isValidObjectId(messageId) || !emoji || typeof emoji !== "string") return;
 
       const message = await Message.findById(messageId);
       if (!message) return;
 
-      // Verify user belongs to conversation
       const conversation = await Conversation.findOne({
         _id: message.conversationId,
         participants: currentUserId,
@@ -205,17 +265,14 @@ export const registerSocketHandlers = (io, socket, userSocketMap) => {
         return;
       }
 
-      // Check if user already reacted with this emoji
       const existingReactionIndex = message.reactions.findIndex(
         (r) => r.userId.toString() === currentUserId
       );
 
       if (existingReactionIndex > -1) {
         if (message.reactions[existingReactionIndex].emoji === emoji) {
-          // Toggle off if same emoji clicked again
           message.reactions.splice(existingReactionIndex, 1);
         } else {
-          // Update to new emoji
           message.reactions[existingReactionIndex].emoji = emoji;
           message.reactions[existingReactionIndex].createdAt = new Date();
         }
@@ -235,7 +292,6 @@ export const registerSocketHandlers = (io, socket, userSocketMap) => {
         reactions: message.reactions,
       };
 
-      // Broadcast to conversation room and participants
       io.to(`conversation:${message.conversationId}`).emit("reactionUpdated", payload);
       conversation.participants.forEach((participantId) => {
         io.to(`user:${participantId.toString()}`).emit("reactionUpdated", payload);
@@ -245,12 +301,22 @@ export const registerSocketHandlers = (io, socket, userSocketMap) => {
     }
   });
 
-  socket.on("removeReaction", async ({ messageId }) => {
+  socket.on("removeReaction", async (data = {}) => {
     try {
-      if (!messageId) return;
+      const { messageId } = data || {};
+      if (!messageId || !isValidObjectId(messageId)) return;
 
       const message = await Message.findById(messageId);
       if (!message) return;
+
+      const conversation = await Conversation.findOne({
+        _id: message.conversationId,
+        participants: currentUserId,
+      });
+      if (!conversation) {
+        socket.emit("error", { message: "Unauthorized to modify reactions on this message" });
+        return;
+      }
 
       message.reactions = message.reactions.filter(
         (r) => r.userId.toString() !== currentUserId
@@ -264,15 +330,11 @@ export const registerSocketHandlers = (io, socket, userSocketMap) => {
       };
 
       io.to(`conversation:${message.conversationId}`).emit("reactionUpdated", payload);
-      const conversation = await Conversation.findById(message.conversationId);
-      if (conversation) {
-        conversation.participants.forEach((participantId) => {
-          io.to(`user:${participantId.toString()}`).emit("reactionUpdated", payload);
-        });
-      }
+      conversation.participants.forEach((participantId) => {
+        io.to(`user:${participantId.toString()}`).emit("reactionUpdated", payload);
+      });
     } catch (err) {
       console.error("Error removing reaction:", err);
     }
   });
 };
-

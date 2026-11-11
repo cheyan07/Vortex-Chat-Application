@@ -12,24 +12,35 @@ const useGetRealTimeMessage = () => {
     if (!socket) return;
 
     const handleNewMessage = (newMessage) => {
-      // Check if message belongs to currently open conversation
-      const isCurrentConversation =
-        (selectedUser?._id && newMessage.senderId?._id === selectedUser._id) ||
-        (selectedUser?._id && newMessage.conversationId === selectedUser._id) ||
-        (newMessage.senderId?._id === authUser?._id);
+      const senderId = newMessage.senderId?._id || newMessage.senderId;
+      const receiverId = newMessage.receiverId?._id || newMessage.receiverId;
+      const isSelectedGroup = selectedUser?.type === "GROUP";
+
+      // Strictly scope incoming messages to the active conversation so messages
+      // from other tabs, other recipients, or groups never bleed into the wrong view.
+      let isCurrentConversation = false;
+      if (selectedUser?._id) {
+        if (isSelectedGroup) {
+          isCurrentConversation = newMessage.conversationId === selectedUser._id;
+        } else {
+          isCurrentConversation =
+            (senderId === selectedUser._id && receiverId === authUser?._id) ||
+            (senderId === authUser?._id && receiverId === selectedUser._id);
+        }
+      }
 
       if (isCurrentConversation) {
         dispatch(addMessage(newMessage));
 
         // If message is from someone else and chat is active, automatically mark as read
-        if (newMessage.senderId?._id !== authUser?._id) {
+        if (senderId && senderId !== authUser?._id) {
           socket.emit("markRead", {
             conversationId: newMessage.conversationId,
             messageIds: [newMessage._id],
           });
         }
-      } else {
-        // If message is for another conversation, acknowledge delivery
+      } else if (senderId && senderId !== authUser?._id) {
+        // Acknowledge delivery for incoming messages belonging to inactive conversations
         socket.emit("markDelivered", {
           messageIds: [newMessage._id],
         });

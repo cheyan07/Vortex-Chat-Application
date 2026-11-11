@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
@@ -14,6 +14,14 @@ const GroupInfoModal = ({ group, isOpen, onClose }) => {
   const [showAddMembers, setShowAddMembers] = useState(false);
   const [newMembersToAdd, setNewMembersToAdd] = useState([]);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setGroupName(group?.groupName || "");
+    setGroupDescription(group?.groupDescription || "");
+    setIsEditing(false);
+    setShowAddMembers(false);
+    setNewMembersToAdd([]);
+  }, [group?._id, group?.groupName, group?.groupDescription, isOpen]);
 
   if (!isOpen || !group) return null;
 

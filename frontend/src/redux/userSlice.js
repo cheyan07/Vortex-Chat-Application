@@ -12,7 +12,14 @@ const userSlice = createSlice({
   },
   reducers: {
     setAuthUser: (state, action) => {
-      state.authUser = action.payload;
+      if (action.payload === null) {
+        state.authUser = null;
+      } else {
+        state.authUser = {
+          ...(state.authUser || {}),
+          ...action.payload,
+        };
+      }
     },
     updateAuthUserProfile: (state, action) => {
       if (state.authUser) {

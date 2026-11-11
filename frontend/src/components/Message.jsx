@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import { useSelector } from "react-redux";
 import { IoCheckmark, IoCheckmarkDone } from "react-icons/io5";
 import { useSocket } from "../context/SocketContext";
@@ -6,14 +6,9 @@ import { useSocket } from "../context/SocketContext";
 const QUICK_REACTIONS = ["❤️", "😂", "👍", "😮", "😢", "🔥"];
 
 const Message = ({ message }) => {
-  const scroll = useRef();
   const socket = useSocket();
   const { authUser, selectedUser } = useSelector((store) => store.user);
   const [showReactionMenu, setShowReactionMenu] = useState(false);
-
-  useEffect(() => {
-    scroll.current?.scrollIntoView({ behavior: "smooth" });
-  }, [message]);
 
   const isSender =
     message?.senderId === authUser?._id ||
@@ -40,7 +35,7 @@ const Message = ({ message }) => {
   }, {});
 
   const userReactions = (message?.reactions || [])
-    .filter((r) => r.userId === authUser?._id)
+    .filter((r) => (r.userId?._id || r.userId) === authUser?._id)
     .map((r) => r.emoji);
 
   // Status icon component
@@ -78,7 +73,6 @@ const Message = ({ message }) => {
 
   return (
     <div
-      ref={scroll}
       className={`relative group flex flex-col mb-3 ${
         isSender ? "items-end" : "items-start"
       }`}
@@ -109,8 +103,8 @@ const Message = ({ message }) => {
           onClick={() => setShowReactionMenu(!showReactionMenu)}
           className={`chat-bubble cursor-pointer break-words relative transition-all ${
             isSender
-              ? "bg-gradient-to-r from-purple-600/85 to-indigo-600/85 backdrop-blur-md text-white shadow-lg border border-purple-400/30"
-              : "bg-black/40 backdrop-blur-md text-zinc-100 border border-white/15 shadow-md"
+              ? "bg-gradient-to-r from-purple-600/85 to-indigo-600/85 backdrop-blur-md text-white shadow-lg border border-purple-400/30 vortex-bubble-me"
+              : "bg-black/40 backdrop-blur-md text-zinc-100 border border-white/15 shadow-md vortex-bubble-them"
           }`}
         >
           {message?.message}

@@ -1,7 +1,7 @@
 import dotenv from "dotenv";
 import { z } from "zod";
 
-dotenv.config({});
+dotenv.config({ quiet: true });
 
 const envSchema = z.object({
   PORT: z.coerce.number().default(5000),
@@ -17,16 +17,14 @@ const envSchema = z.object({
 const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
-  // In test environment, allow test defaults if not provided
   if (process.env.NODE_ENV === "test") {
     process.env.JWT_SECRET_KEY = process.env.JWT_SECRET_KEY || "test_super_secret_jwt_key_123456";
     process.env.PORT = process.env.PORT || "5001";
     process.env.CLIENT_URL = process.env.CLIENT_URL || "http://localhost:3000";
   } else {
     console.error("❌ Invalid environment variables:", parsed.error.format());
-    // In dev, warn but allow fallback for smoother onboarding if only non-critical vars missing
     if (!process.env.JWT_SECRET_KEY || !process.env.MONGO_URI) {
-      console.warn("⚠️ Warning: Critical environment variables (JWT_SECRET_KEY or MONGO_URI) missing. Please check .env file.");
+      console.warn("⚠️ Warning: Critical environment variables (JWT_SECRET_KEY or MONGO_URI) missing.");
     }
   }
 }
@@ -43,3 +41,27 @@ export const env = {
   isProduction: process.env.NODE_ENV === "production",
 };
 
+const configuredOrigins = env.CLIENT_URL.split(",")
+  .map((o) => o.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
+const devOrigins = [
+  "http://localhost:3000",
+  "http://localhost:5173",
+  "http://127.0.0.1:3000",
+];
+
+/**
+ * Shared CORS origin validator for Express and Socket.IO
+ */
+export const corsOriginHandler = (origin, callback) => {
+  if (!origin) return callback(null, true);
+  const normalized = origin.replace(/\/+$/, "");
+  if (configuredOrigins.includes(normalized)) {
+    return callback(null, true);
+  }
+  if (!env.isProduction && devOrigins.includes(normalized)) {
+    return callback(null, true);
+  }
+  return callback(new Error(`Origin ${origin} not allowed by CORS`), false);
+};

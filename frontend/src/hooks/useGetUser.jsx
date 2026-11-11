@@ -13,9 +13,10 @@ const useGetUser = () => {
                 const res = await axios.get(`${apiUrl}/api/v1/user/profile`);
                 dispatch(setAuthUser(res.data));
             } catch (error) {
-                console.log(error);
                 if (error.response?.status === 401) {
                     dispatch(setAuthUser(null));
+                } else {
+                    console.error("Failed to fetch user profile:", error);
                 }
             }
         };

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
@@ -58,6 +58,14 @@ const ThemeModal = ({ isOpen, onClose }) => {
   const [selectedWallpaperFile, setSelectedWallpaperFile] = useState(null);
   const [wallpaperPreview, setWallpaperPreview] = useState(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setCurrentTheme(authUser?.theme || "default");
+    if (!isOpen) {
+      setSelectedWallpaperFile(null);
+      setWallpaperPreview(null);
+    }
+  }, [authUser?.theme, isOpen]);
 
   if (!isOpen) return null;
 
@@ -203,7 +211,7 @@ const ThemeModal = ({ isOpen, onClose }) => {
                   type="file"
                   accept="image/png, image/jpeg, image/webp"
                   className="hidden"
-                  onChange={handleFileChange => handleWallpaperFileChange(handleFileChange)}
+                  onChange={handleWallpaperFileChange}
                 />
               </label>
 

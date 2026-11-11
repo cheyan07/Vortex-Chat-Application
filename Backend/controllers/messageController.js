@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Conversation from "../models/conversationModel.js";
 import Message from "../models/messageModel.js";
 import { io, isUserOnline } from "../socket/socket.js";
@@ -197,7 +198,7 @@ export const getMessage = async (req, res) => {
     }
 
     const messageQuery = { conversationId: conversation._id };
-    if (cursor) {
+    if (cursor && mongoose.Types.ObjectId.isValid(cursor)) {
       // Cursor pagination: fetch messages before cursor
       const cursorMessage = await Message.findById(cursor);
       if (cursorMessage) {
@@ -217,7 +218,8 @@ export const getMessage = async (req, res) => {
     // Automatically mark unread messages as READ for the opening user
     const unreadMessages = messages.filter(
       (m) =>
-        m.senderId._id?.toString() !== senderId.toString() &&
+        m.senderId?._id &&
+        m.senderId._id.toString() !== senderId.toString() &&
         m.status !== "READ"
     );
 
@@ -236,8 +238,15 @@ export const getMessage = async (req, res) => {
         }
       );
 
+      // Keep returned lean message objects consistent with persisted status
+      unreadMessages.forEach((m) => {
+        m.status = "READ";
+      });
+
       // Notify the senders
-      const senders = new Set(unreadMessages.map((m) => m.senderId._id?.toString()));
+      const senders = new Set(
+        unreadMessages.map((m) => m.senderId?._id?.toString()).filter(Boolean)
+      );
       senders.forEach((sId) => {
         io.to(`user:${sId}`).emit("messagesRead", {
           messageIds: unreadIds,

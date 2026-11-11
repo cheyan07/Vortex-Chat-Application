@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import Message from "./Message.jsx";
 import useGetMessages from "../hooks/useGetMessages.jsx";
 import { useSelector } from "react-redux";
@@ -30,6 +30,12 @@ const Messages = () => {
   useGetRealTimeMessage();
 
   const { messages } = useSelector((store) => store.message);
+  const { selectedUser } = useSelector((store) => store.user);
+  const bottomRef = useRef(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages?.length, selectedUser?._id]);
 
   if (!messages || messages.length === 0) {
     return (
@@ -63,6 +69,7 @@ const Messages = () => {
           </React.Fragment>
         );
       })}
+      <div ref={bottomRef} />
     </div>
   );
 };
