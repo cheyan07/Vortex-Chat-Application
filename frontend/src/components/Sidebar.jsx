@@ -142,15 +142,15 @@ const Sidebar = () => {
       <div className="divider px-3 my-2"></div>
 
       {/* Navigation Tabs */}
-      <div className="flex items-center justify-between mb-3 border-b border-slate-500 pb-2">
-        <div className="flex gap-1.5">
+      <div className="flex items-center justify-between gap-2 mb-3 border-b border-slate-500 pb-3">
+        <div className="flex flex-1 gap-2">
           <button
             type="button"
             onClick={() => setActiveTab("direct")}
-            className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+            className={`flex-1 py-2 px-4 rounded-lg text-sm md:text-base font-bold transition-all duration-150 text-center ${
               activeTab === "direct"
-                ? "bg-blue-800 text-white"
-                : "text-zinc-200 hover:bg-zinc-700/70"
+                ? "bg-blue-800 text-white shadow-md"
+                : "bg-zinc-800/70 text-zinc-300 hover:bg-zinc-700 hover:text-white"
             }`}
           >
             Direct ({otherUsers?.length || 0})
@@ -158,10 +158,10 @@ const Sidebar = () => {
           <button
             type="button"
             onClick={() => setActiveTab("groups")}
-            className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+            className={`flex-1 py-2 px-4 rounded-lg text-sm md:text-base font-bold transition-all duration-150 text-center ${
               activeTab === "groups"
-                ? "bg-blue-800 text-white"
-                : "text-zinc-200 hover:bg-zinc-700/70"
+                ? "bg-blue-800 text-white shadow-md"
+                : "bg-zinc-800/70 text-zinc-300 hover:bg-zinc-700 hover:text-white"
             }`}
           >
             Groups ({groups?.length || 0})
@@ -172,7 +172,8 @@ const Sidebar = () => {
           <button
             type="button"
             onClick={() => setShowGroupModal(true)}
-            className="text-xs text-white bg-purple-800 hover:bg-purple-700 font-semibold px-2.5 py-1 rounded-md transition-colors"
+            className="text-sm text-white bg-purple-800 hover:bg-purple-700 font-bold px-3 py-2 rounded-lg transition-colors whitespace-nowrap shadow-sm"
+            title="Create New Group"
           >
             + New
           </button>
