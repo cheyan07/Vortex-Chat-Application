@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import MessageContainer from "./MessageContainer.jsx";
 import Sidebar from "./Sidebar.jsx";
+import useGetRealTimeMessage from "../hooks/useGetRealTimeMessage.jsx";
 
 const MIN_SIDEBAR_WIDTH = 240;
 const DEFAULT_SIDEBAR_WIDTH = 320;
@@ -19,6 +20,7 @@ const readInitialWidth = () => {
 };
 
 const Homepage = () => {
+  useGetRealTimeMessage();
   const shellRef = useRef(null);
   const [sidebarWidth, setSidebarWidth] = useState(readInitialWidth);
   const [isResizing, setIsResizing] = useState(false);

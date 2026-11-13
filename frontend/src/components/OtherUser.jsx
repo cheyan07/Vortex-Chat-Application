@@ -5,8 +5,11 @@ import { setSelectedUser } from "../redux/userSlice.js";
 const OtherUser = ({ user }) => {
   const dispatch = useDispatch();
   const { selectedUser, onlineUsers } = useSelector((store) => store.user);
-  const isOnline = onlineUsers?.includes(user._id);
-  const isSelected = selectedUser?._id === user?._id;
+  const isOnline = Boolean(
+    user?._id &&
+    onlineUsers?.some((id) => id?.toString() === user._id.toString())
+  );
+  const isSelected = selectedUser?._id?.toString() === user?._id?.toString();
 
   const selectedUserHandler = (selected) => {
     dispatch(setSelectedUser(selected));
@@ -20,16 +23,25 @@ const OtherUser = ({ user }) => {
           isSelected ? "bg-blue-800" : "hover:bg-zinc-700"
         } rounded-md p-2 cursor-pointer transition-colors duration-150`}
       >
-        <div className={`avatar ${isOnline ? "online" : ""}`}>
-          <div className="w-12 rounded-full">
-            <img
-              src={user?.profilePhoto || "https://tinyurl.com/3xcr7zdf"}
-              alt="user-profile"
-              onError={(e) => {
-                e.target.src = "https://tinyurl.com/3xcr7zdf";
-              }}
-            />
+        <div className="relative flex-shrink-0">
+          <div className="avatar">
+            <div className="w-12 rounded-full overflow-hidden">
+              <img
+                src={user?.profilePhoto || "https://tinyurl.com/3xcr7zdf"}
+                alt="user-profile"
+                className="w-full h-full object-cover"
+                onError={(e) => {
+                  e.target.src = "https://tinyurl.com/3xcr7zdf";
+                }}
+              />
+            </div>
           </div>
+          {isOnline && (
+            <span
+              className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-green-500 border-2 border-zinc-900 rounded-full"
+              title="Online"
+            />
+          )}
         </div>
         <div className="flex flex-col flex-1 overflow-hidden">
           <div className="flex justify-between items-center gap-2">

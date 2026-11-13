@@ -35,6 +35,7 @@ const Sidebar = () => {
       console.error(error);
       toast.error(error.response?.data?.message || "Failed to logout");
     }
+    localStorage.removeItem("vortex_token");
     dispatch(setAuthUser(null));
     dispatch(setSelectedUser(null));
     dispatch(setMessages(null));

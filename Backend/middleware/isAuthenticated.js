@@ -27,6 +27,7 @@ const isAuthenticated = async (req, res, next) => {
     }
 
     req.id = decoded.userId;
+    req.token = token;
     next();
   } catch (error) {
     if (error.name === "TokenExpiredError") {

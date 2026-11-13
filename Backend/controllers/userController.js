@@ -205,7 +205,16 @@ export const getProfile = async (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    return res.status(200).json(currentUser);
+    const token =
+      req.token ||
+      jwt.sign({ userId: currentUser._id }, env.JWT_SECRET_KEY, {
+        expiresIn: "1d",
+      });
+
+    return res.status(200).json({
+      ...currentUser.toObject(),
+      token,
+    });
   } catch (error) {
     console.error("getProfile error:", error);
     return res.status(500).json({ success: false, message: "Internal server error" });

@@ -63,21 +63,23 @@ io.use((socket, next) => {
   try {
     let token = null;
 
-    // 1. Check cookies in handshake headers
-    const rawCookies = socket.handshake.headers?.cookie;
-    if (rawCookies) {
-      const parsedCookies = cookie.parse(rawCookies);
-      token = parsedCookies.token;
-    }
-
-    // 2. Check auth object in handshake (fallback for clients passing token in auth)
-    if (!token && socket.handshake.auth?.token) {
+    // 1. Check auth object in handshake (primary for client pass-in)
+    if (socket.handshake.auth?.token) {
       token = socket.handshake.auth.token;
     }
 
-    // 3. Check authorization header
+    // 2. Check authorization header
     if (!token && socket.handshake.headers?.authorization?.startsWith("Bearer ")) {
       token = socket.handshake.headers.authorization.split(" ")[1];
+    }
+
+    // 3. Check cookies in handshake headers
+    if (!token) {
+      const rawCookies = socket.handshake.headers?.cookie;
+      if (rawCookies) {
+        const parsedCookies = cookie.parse(rawCookies);
+        token = parsedCookies.token;
+      }
     }
 
     if (!token) {
@@ -113,6 +115,11 @@ io.on("connection", (socket) => {
 
   // Broadcast updated online users list
   io.emit("getOnlineUsers", getOnlineUsers());
+
+  // Allow client to fetch online users list on demand immediately
+  socket.on("getOnlineUsers", () => {
+    socket.emit("getOnlineUsers", getOnlineUsers());
+  });
 
   // Register modular handlers for chat events
   registerSocketHandlers(io, socket, userSocketMap);

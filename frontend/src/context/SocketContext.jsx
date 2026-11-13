@@ -25,25 +25,44 @@ export const SocketProvider = ({ children }) => {
   const dispatch = useDispatch();
 
   const authUserId = authUser?._id;
-  const authToken = authUser?.token;
+  const authToken = authUser?.token || localStorage.getItem("vortex_token");
 
   useEffect(() => {
     if (authUserId) {
       const apiUrl = process.env.REACT_APP_API_URL || "http://localhost:8080";
+      const token = authToken || localStorage.getItem("vortex_token");
+
       const newSocket = io(apiUrl, {
         withCredentials: true,
         auth: {
-          token: authToken,
+          token,
         },
+        extraHeaders: token
+          ? {
+              Authorization: `Bearer ${token}`,
+            }
+          : {},
         transports: ["websocket", "polling"],
+        reconnection: true,
+        reconnectionAttempts: Infinity,
+        reconnectionDelay: 1000,
+        reconnectionDelayMax: 5000,
       });
 
       newSocket.on("connect", () => {
-        // Connected securely
+        // Request fresh online users list immediately upon connect
+        newSocket.emit("getOnlineUsers");
+      });
+
+      newSocket.on("connect_error", (err) => {
+        console.warn("Socket connection error:", err.message);
       });
 
       newSocket.on("getOnlineUsers", (onlineUsers) => {
-        dispatch(setOnlineUsers(onlineUsers));
+        const normalized = Array.isArray(onlineUsers)
+          ? onlineUsers.map((id) => (id ? id.toString() : "")).filter(Boolean)
+          : [];
+        dispatch(setOnlineUsers(normalized));
       });
 
       newSocket.on("messagesDelivered", ({ messageIds }) => {

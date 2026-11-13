@@ -36,6 +36,9 @@ const Login = () => {
         },
       );
 
+      if (res.data?.token) {
+        localStorage.setItem("vortex_token", res.data.token);
+      }
       dispatch(setAuthUser(res.data));
       setUser({
         userName: "",

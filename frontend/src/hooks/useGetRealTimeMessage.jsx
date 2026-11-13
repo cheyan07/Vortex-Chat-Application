@@ -12,20 +12,26 @@ const useGetRealTimeMessage = () => {
     if (!socket) return;
 
     const handleNewMessage = (newMessage) => {
-      const senderId = newMessage.senderId?._id || newMessage.senderId;
-      const receiverId = newMessage.receiverId?._id || newMessage.receiverId;
+      if (!newMessage) return;
+
+      const senderStr = (newMessage.senderId?._id || newMessage.senderId)?.toString();
+      const receiverStr = (newMessage.receiverId?._id || newMessage.receiverId)?.toString();
+      const conversationIdStr = (newMessage.conversationId?._id || newMessage.conversationId)?.toString();
+      const selectedStr = selectedUser?._id?.toString();
+      const authStr = authUser?._id?.toString();
+
       const isSelectedGroup = selectedUser?.type === "GROUP";
 
       // Strictly scope incoming messages to the active conversation so messages
       // from other tabs, other recipients, or groups never bleed into the wrong view.
       let isCurrentConversation = false;
-      if (selectedUser?._id) {
+      if (selectedStr) {
         if (isSelectedGroup) {
-          isCurrentConversation = newMessage.conversationId === selectedUser._id;
+          isCurrentConversation = conversationIdStr === selectedStr;
         } else {
           isCurrentConversation =
-            (senderId === selectedUser._id && receiverId === authUser?._id) ||
-            (senderId === authUser?._id && receiverId === selectedUser._id);
+            senderStr === selectedStr ||
+            (senderStr === authStr && receiverStr === selectedStr);
         }
       }
 
@@ -33,13 +39,13 @@ const useGetRealTimeMessage = () => {
         dispatch(addMessage(newMessage));
 
         // If message is from someone else and chat is active, automatically mark as read
-        if (senderId && senderId !== authUser?._id) {
+        if (senderStr && senderStr !== authStr) {
           socket.emit("markRead", {
-            conversationId: newMessage.conversationId,
+            conversationId: conversationIdStr,
             messageIds: [newMessage._id],
           });
         }
-      } else if (senderId && senderId !== authUser?._id) {
+      } else if (senderStr && senderStr !== authStr) {
         // Acknowledge delivery for incoming messages belonging to inactive conversations
         socket.emit("markDelivered", {
           messageIds: [newMessage._id],

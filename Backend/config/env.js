@@ -1,7 +1,16 @@
 import dotenv from "dotenv";
+import path from "path";
+import { fileURLToPath } from "url";
 import { z } from "zod";
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Load .env from cwd first, then check Backend/.env relative to this file
 dotenv.config({ quiet: true });
+if (!process.env.MONGO_URI) {
+  dotenv.config({ path: path.resolve(__dirname, "../.env"), quiet: true });
+}
 
 const envSchema = z.object({
   PORT: z.coerce.number().default(5000),
@@ -51,6 +60,25 @@ const devOrigins = [
   "http://127.0.0.1:3000",
 ];
 
+const isAllowedDevOrigin = (origin) => {
+  if (!origin) return false;
+  try {
+    const url = new URL(origin);
+    const host = url.hostname;
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1") return true;
+    if (
+      /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host)
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+};
+
 /**
  * Shared CORS origin validator for Express and Socket.IO
  */
@@ -60,7 +88,7 @@ export const corsOriginHandler = (origin, callback) => {
   if (configuredOrigins.includes(normalized)) {
     return callback(null, true);
   }
-  if (!env.isProduction && devOrigins.includes(normalized)) {
+  if (!env.isProduction && (devOrigins.includes(normalized) || isAllowedDevOrigin(normalized))) {
     return callback(null, true);
   }
   const err = new Error(`Origin ${origin} not allowed by CORS`);

@@ -16,12 +16,17 @@ const MessageContainer = () => {
   const [showGroupInfo, setShowGroupInfo] = useState(false);
 
   const isGroup = selectedUser?.type === "GROUP";
-  const isOnline = !isGroup && onlineUsers?.includes(selectedUser?._id);
+  const isOnline = Boolean(
+    !isGroup &&
+    selectedUser?._id &&
+    onlineUsers?.some((id) => id?.toString() === selectedUser._id.toString())
+  );
 
   // Check if anyone is typing in the selected chat
   const isSomeoneTyping = Boolean(
     selectedUser?._id &&
-    typingUsers?.[selectedUser._id]?.length > 0
+    typingUsers &&
+    typingUsers[selectedUser._id]?.length > 0
   );
 
   return (
@@ -54,16 +59,25 @@ const MessageContainer = () => {
                   </div>
                 </div>
               ) : (
-                <div className={`avatar ${isOnline ? "online" : ""}`}>
-                  <div className="w-12 rounded-full">
-                    <img
-                      src={selectedUser?.profilePhoto || "https://tinyurl.com/3xcr7zdf"}
-                      alt="user-profile"
-                      onError={(e) => {
-                        e.target.src = "https://tinyurl.com/3xcr7zdf";
-                      }}
-                    />
+                <div className="relative flex-shrink-0">
+                  <div className="avatar">
+                    <div className="w-12 rounded-full overflow-hidden">
+                      <img
+                        src={selectedUser?.profilePhoto || "https://tinyurl.com/3xcr7zdf"}
+                        alt="user-profile"
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          e.target.src = "https://tinyurl.com/3xcr7zdf";
+                        }}
+                      />
+                    </div>
                   </div>
+                  {isOnline && (
+                    <span
+                      className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-green-500 border-2 border-zinc-800 rounded-full"
+                      title="Online"
+                    />
+                  )}
                 </div>
               )}
 
@@ -78,7 +92,7 @@ const MessageContainer = () => {
                     </span>
                   )}
                 </div>
-                <span className="text-[11px] text-zinc-300">
+                <span className={`text-[11px] ${isOnline ? "text-green-400 font-medium" : "text-zinc-300"}`}>
                   {isGroup
                     ? `${selectedUser.participants?.length || 0} members`
                     : isOnline
