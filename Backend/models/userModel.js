@@ -47,8 +47,8 @@ userSchema.methods.toSafeProfile = function (requestingUserId) {
 
   const defaultPhoto =
     this.gender === "female"
-      ? "https://tinyurl.com/mr473d5w"
-      : "https://tinyurl.com/3xcr7zdf";
+      ? "https://tinyurl.com/3xcr7zdf"
+      : "https://tinyurl.com/mr473d5w";
 
   return {
     _id: this._id,

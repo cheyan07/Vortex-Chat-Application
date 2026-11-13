@@ -3,6 +3,7 @@ import axios from "axios";
 import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
 import { updateGroupInState, removeGroupFromState, setSelectedUser } from "../redux/userSlice";
+import { getUserAvatar, getDefaultAvatar } from "../utils/avatar.js";
 
 const GroupInfoModal = ({ group, isOpen, onClose }) => {
   const { authUser, otherUsers } = useSelector((store) => store.user);
@@ -285,11 +286,11 @@ const GroupInfoModal = ({ group, isOpen, onClose }) => {
                   >
                     <div className="flex items-center gap-2.5">
                       <img
-                        src={participant.profilePhoto || "https://tinyurl.com/3xcr7zdf"}
+                        src={getUserAvatar(participant)}
                         alt={participant.fullName}
-                        className="w-8 h-8 rounded-full border border-zinc-700"
+                        className="w-8 h-8 rounded-full border border-zinc-700 object-cover"
                         onError={(e) => {
-                          e.target.src = "https://tinyurl.com/3xcr7zdf";
+                          e.target.src = getDefaultAvatar(participant);
                         }}
                       />
                       <div className="flex flex-col">

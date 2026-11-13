@@ -3,6 +3,7 @@ import axios from "axios";
 import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
 import { updateAuthUserProfile } from "../redux/userSlice";
+import { getUserAvatar, getDefaultAvatar } from "../utils/avatar.js";
 
 const ALLOWED_AVATAR_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
@@ -145,8 +146,7 @@ const ProfileSettingsModal = ({ isOpen, onClose }) => {
     }
   };
 
-  const displayedPhoto =
-    previewUrl || authUser?.profilePhoto || "https://tinyurl.com/3xcr7zdf";
+  const displayedPhoto = previewUrl || getUserAvatar(authUser);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -164,12 +164,13 @@ const ProfileSettingsModal = ({ isOpen, onClose }) => {
         {/* Current Avatar & Upload */}
         <div className="flex flex-col items-center gap-3">
           <div className="avatar">
-            <div className="w-24 h-24 rounded-full border-2 border-purple-500 shadow-md">
+            <div className="w-24 h-24 rounded-full border-2 border-purple-500 shadow-md overflow-hidden">
               <img
                 src={displayedPhoto}
                 alt="Profile"
+                className="w-full h-full object-cover"
                 onError={(e) => {
-                  e.target.src = "https://tinyurl.com/3xcr7zdf";
+                  e.target.src = getDefaultAvatar(authUser);
                 }}
               />
             </div>

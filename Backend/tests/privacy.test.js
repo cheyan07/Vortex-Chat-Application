@@ -83,7 +83,7 @@ describe("Profile Photo Privacy & Visibility Enforcement", () => {
 
     // The secret Cloudinary URL must NOT be exposed to other users!
     expect(targetUser.profilePhoto).not.toContain("secret_avatar");
-    expect(targetUser.profilePhoto).toBe("https://tinyurl.com/3xcr7zdf"); // Male default
+    expect(targetUser.profilePhoto).toBe("https://tinyurl.com/mr473d5w"); // Male default
   });
 
   test("Other users see custom photo when visibility is updated to PUBLIC", async () => {
@@ -163,7 +163,7 @@ describe("Profile Photo Upload & Multipart Validation Service", () => {
       .set("Cookie", userCookie);
     expect(resetRes.status).toBe(200);
     expect(resetRes.body.success).toBe(true);
-    expect(resetRes.body.profilePhoto).toBe("https://tinyurl.com/3xcr7zdf");
+    expect(resetRes.body.profilePhoto).toBe("https://tinyurl.com/mr473d5w");
   });
 
   test("Rejects profile photo request with missing file cleanly with 400", async () => {

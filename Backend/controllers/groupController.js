@@ -540,8 +540,8 @@ export const getUserConversations = async (req, res) => {
         const showPhoto = isOwner || p.profilePhotoVisibility === "PUBLIC";
         const defaultPhoto =
           p.gender === "female"
-            ? "https://tinyurl.com/mr473d5w"
-            : "https://tinyurl.com/3xcr7zdf";
+            ? "https://tinyurl.com/3xcr7zdf"
+            : "https://tinyurl.com/mr473d5w";
 
         return {
           ...p,

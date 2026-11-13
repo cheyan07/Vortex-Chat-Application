@@ -11,6 +11,7 @@ import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { setAuthUser, setSelectedUser } from "../redux/userSlice";
 import { setMessages } from "../redux/messageSlice";
+import { getUserAvatar, getDefaultAvatar } from "../utils/avatar.js";
 
 const Sidebar = () => {
   const [search, setSearch] = useState("");
@@ -87,10 +88,11 @@ const Sidebar = () => {
         >
           <div className="w-10 h-10 flex-shrink-0 rounded-full border border-slate-400 overflow-hidden">
             <img
-              src={authUser?.profilePhoto || "https://tinyurl.com/3xcr7zdf"}
+              src={getUserAvatar(authUser)}
               alt="avatar"
+              className="w-full h-full object-cover"
               onError={(e) => {
-                e.target.src = "https://tinyurl.com/3xcr7zdf";
+                e.target.src = getDefaultAvatar(authUser);
               }}
             />
           </div>

@@ -33,8 +33,8 @@ export const register = async (req, res) => {
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    const maleProfilePhoto = `https://tinyurl.com/3xcr7zdf`;
-    const femaleProfilePhoto = `https://tinyurl.com/mr473d5w`;
+    const maleProfilePhoto = `https://tinyurl.com/mr473d5w`;
+    const femaleProfilePhoto = `https://tinyurl.com/3xcr7zdf`;
     const defaultPhoto = gender === "female" ? femaleProfilePhoto : maleProfilePhoto;
 
     const newUser = await User.create({
@@ -146,8 +146,8 @@ const sanitizeUserForOtherViewer = (u) => {
   const showPhoto = u.profilePhotoVisibility === "PUBLIC";
   const defaultPhoto =
     u.gender === "female"
-      ? "https://tinyurl.com/mr473d5w"
-      : "https://tinyurl.com/3xcr7zdf";
+      ? "https://tinyurl.com/3xcr7zdf"
+      : "https://tinyurl.com/mr473d5w";
   return {
     ...u,
     profilePhoto: showPhoto && u.profilePhoto ? u.profilePhoto : defaultPhoto,
@@ -320,8 +320,8 @@ export const deleteProfilePhoto = async (req, res) => {
       user.profilePhotoPublicId = "";
     }
 
-    const malePhoto = `https://tinyurl.com/3xcr7zdf`;
-    const femalePhoto = `https://tinyurl.com/mr473d5w`;
+    const malePhoto = `https://tinyurl.com/mr473d5w`;
+    const femalePhoto = `https://tinyurl.com/3xcr7zdf`;
     user.profilePhoto = user.gender === "female" ? femalePhoto : malePhoto;
     await user.save();
 

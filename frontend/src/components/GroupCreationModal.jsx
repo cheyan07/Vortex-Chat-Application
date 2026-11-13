@@ -3,6 +3,7 @@ import axios from "axios";
 import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
 import { addGroup, setSelectedUser } from "../redux/userSlice";
+import { getUserAvatar, getDefaultAvatar } from "../utils/avatar.js";
 
 const GroupCreationModal = ({ isOpen, onClose }) => {
   const [groupName, setGroupName] = useState("");
@@ -120,11 +121,11 @@ const GroupCreationModal = ({ isOpen, onClose }) => {
                       className="checkbox checkbox-primary checkbox-sm"
                     />
                     <img
-                      src={user.profilePhoto}
+                      src={getUserAvatar(user)}
                       alt={user.fullName}
-                      className="w-8 h-8 rounded-full border border-zinc-700"
+                      className="w-8 h-8 rounded-full border border-zinc-700 object-cover"
                       onError={(e) => {
-                        e.target.src = "https://tinyurl.com/3xcr7zdf";
+                        e.target.src = getDefaultAvatar(user);
                       }}
                     />
                     <div className="flex flex-col text-xs">

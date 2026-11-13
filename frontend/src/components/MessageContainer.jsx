@@ -7,6 +7,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { setSelectedUser } from "../redux/userSlice";
 import { HiUserGroup } from "react-icons/hi2";
 import { IoArrowBack, IoInformationCircleOutline } from "react-icons/io5";
+import { getUserAvatar, getDefaultAvatar } from "../utils/avatar.js";
 
 const MessageContainer = () => {
   const dispatch = useDispatch();
@@ -63,11 +64,11 @@ const MessageContainer = () => {
                   <div className="avatar">
                     <div className="w-12 rounded-full overflow-hidden">
                       <img
-                        src={selectedUser?.profilePhoto || "https://tinyurl.com/3xcr7zdf"}
+                        src={getUserAvatar(selectedUser)}
                         alt="user-profile"
                         className="w-full h-full object-cover"
                         onError={(e) => {
-                          e.target.src = "https://tinyurl.com/3xcr7zdf";
+                          e.target.src = getDefaultAvatar(selectedUser);
                         }}
                       />
                     </div>

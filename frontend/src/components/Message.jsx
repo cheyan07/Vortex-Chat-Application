@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useSelector } from "react-redux";
 import { IoCheckmark, IoCheckmarkDone } from "react-icons/io5";
 import { useSocket } from "../context/SocketContext";
+import { getUserAvatar, getDefaultAvatar } from "../utils/avatar.js";
 
 const QUICK_REACTIONS = ["❤️", "😂", "👍", "😮", "😢", "🔥"];
 
@@ -63,9 +64,11 @@ const Message = ({ message }) => {
     );
   };
 
-  const senderProfilePhoto = isSender
-    ? authUser?.profilePhoto
-    : message?.senderId?.profilePhoto || selectedUser?.profilePhoto;
+  const targetUserForAvatar = isSender
+    ? authUser
+    : (message?.senderId?._id ? message.senderId : selectedUser);
+
+  const senderProfilePhoto = getUserAvatar(targetUserForAvatar);
 
   const senderName = isSender
     ? "You"
@@ -80,12 +83,13 @@ const Message = ({ message }) => {
     >
       <div className={`chat ${isSender ? "chat-end" : "chat-start"} max-w-[85%]`}>
         <div className="chat-image avatar">
-          <div className="w-8 h-8 rounded-full border border-zinc-600">
+          <div className="w-8 h-8 rounded-full border border-zinc-600 overflow-hidden">
             <img
               alt="Avatar"
               src={senderProfilePhoto}
+              className="w-full h-full object-cover"
               onError={(e) => {
-                e.target.src = "https://tinyurl.com/3xcr7zdf";
+                e.target.src = getDefaultAvatar(targetUserForAvatar);
               }}
             />
           </div>
