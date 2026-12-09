@@ -29,9 +29,12 @@ const Homepage = () => {
     const containerWidth = shellRef.current?.clientWidth || window.innerWidth;
     const maxWidth = Math.max(
       MIN_SIDEBAR_WIDTH,
-      Math.min(560, Math.floor(containerWidth * 0.6))
+      Math.min(560, Math.floor(containerWidth * 0.6)),
     );
-    return Math.max(MIN_SIDEBAR_WIDTH, Math.min(maxWidth, Math.round(rawWidth)));
+    return Math.max(
+      MIN_SIDEBAR_WIDTH,
+      Math.min(maxWidth, Math.round(rawWidth)),
+    );
   }, []);
 
   useEffect(() => {
@@ -114,9 +117,7 @@ const Homepage = () => {
       >
         <div
           className={`w-[1px] h-full transition-colors duration-150 ${
-            isResizing
-              ? "bg-blue-400"
-              : "bg-slate-500 group-hover:bg-blue-400"
+            isResizing ? "bg-blue-400" : "bg-slate-500 group-hover:bg-blue-400"
           }`}
         />
         <div

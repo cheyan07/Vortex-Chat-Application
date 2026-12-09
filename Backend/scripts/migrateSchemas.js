@@ -4,19 +4,36 @@ import User from "../models/userModel.js";
 import Conversation from "../models/conversationModel.js";
 import Message from "../models/messageModel.js";
 
-const MONGO_URI = env.MONGO_URI;
+/**
+ * Idempotent, concurrency-safe schema migration.
+ * - Backfills missing user visibility/publicId fields
+ * - Ensures conversations have type, directKey, participantsMeta
+ * - Removes legacy unbounded `Conversation.messages` array via native collection ops
+ * - Backfills missing `Conversation.lastMessage` atomically without overwriting newer concurrent writes
+ * - Backfills missing message receipt/reaction defaults
+ */
+export async function runMigration({
+  uri = env.MONGO_URI,
+  disconnectOnFinish = false,
+  exitOnFinish = false,
+} = {}) {
+  let didConnectHere = false;
+  let exitCode = 0;
 
-async function runMigration() {
   try {
-    console.log("Connecting to database for schema migration...");
-    await mongoose.connect(MONGO_URI);
-    console.log("Connected to MongoDB successfully.");
+    if (mongoose.connection.readyState !== 1) {
+      console.log("Connecting to database for schema migration...");
+      await mongoose.connect(uri);
+      didConnectHere = true;
+      console.log("Connected to MongoDB successfully.");
+    }
 
     // 1. Migrate Users
     console.log("Migrating users...");
     const users = await User.find({
       $or: [
         { profilePhotoVisibility: { $exists: false } },
+        { profileVisibility: { $exists: false } },
         { profilePhotoPublicId: { $exists: false } },
       ],
     });
@@ -26,6 +43,10 @@ async function runMigration() {
       let modified = false;
       if (!user.profilePhotoVisibility) {
         user.profilePhotoVisibility = "PRIVATE";
+        modified = true;
+      }
+      if (!user.profileVisibility) {
+        user.profileVisibility = "PUBLIC";
         modified = true;
       }
       if (user.profilePhotoPublicId === undefined) {
@@ -39,7 +60,7 @@ async function runMigration() {
     }
     console.log(`✅ Users migration complete. Updated ${usersUpdated} users.`);
 
-    // 2. Migrate Conversations
+    // 2. Migrate Conversations metadata
     console.log("Migrating conversations...");
     const conversations = await Conversation.find({});
     let conversationsUpdated = 0;
@@ -52,10 +73,14 @@ async function runMigration() {
         modified = true;
       }
 
-      if (conv.type === "DIRECT" && conv.participants.length === 2 && !conv.directKey) {
+      if (
+        conv.type === "DIRECT" &&
+        conv.participants.length === 2 &&
+        !conv.directKey
+      ) {
         conv.directKey = Conversation.getDirectKey(
           conv.participants[0],
-          conv.participants[1]
+          conv.participants[1],
         );
         modified = true;
       }
@@ -75,11 +100,69 @@ async function runMigration() {
           await conv.save();
           conversationsUpdated++;
         } catch (saveErr) {
-          console.warn(`Warning updating conversation ${conv._id}:`, saveErr.message);
+          console.warn(
+            `Warning updating conversation ${conv._id}:`,
+            saveErr.message,
+          );
         }
       }
     }
-    console.log(`✅ Conversations migration complete. Updated ${conversationsUpdated} conversations.`);
+
+    // 2b. Remove Unbounded messages array from Conversations using native collection
+    // (bypasses Mongoose strictQuery stripping) and safely backfill missing lastMessage
+    console.log(
+      "Safely migrating Conversation documents to remove unbounded messages array...",
+    );
+    const convCollection = mongoose.connection.collection("conversations");
+    const legacyConvs = await convCollection
+      .find({
+        $or: [
+          { messages: { $exists: true } },
+          { lastMessage: { $exists: false } },
+          { lastMessage: null },
+        ],
+      })
+      .toArray();
+
+    let unboundedRemovedCount = 0;
+    let lastMessageBackfilledCount = 0;
+
+    for (const conv of legacyConvs) {
+      if (Object.prototype.hasOwnProperty.call(conv, "messages")) {
+        await convCollection.updateOne(
+          { _id: conv._id },
+          { $unset: { messages: "" } },
+        );
+        unboundedRemovedCount++;
+      }
+
+      // Only backfill lastMessage when missing/null, and guard atomically so a
+      // newer concurrent sendMessage write is never overwritten.
+      if (!conv.lastMessage) {
+        const latestMessage = await Message.findOne({
+          conversationId: conv._id,
+        })
+          .sort({ createdAt: -1, _id: -1 })
+          .select("_id")
+          .lean();
+
+        if (latestMessage) {
+          const backfillRes = await convCollection.updateOne(
+            {
+              _id: conv._id,
+              $or: [{ lastMessage: { $exists: false } }, { lastMessage: null }],
+            },
+            { $set: { lastMessage: latestMessage._id } },
+          );
+          if (backfillRes.modifiedCount > 0) {
+            lastMessageBackfilledCount++;
+          }
+        }
+      }
+    }
+    console.log(
+      `✅ Unbounded messages array removed from ${unboundedRemovedCount} conversations; backfilled lastMessage on ${lastMessageBackfilledCount} conversations (updated ${conversationsUpdated} metadata docs).`,
+    );
 
     // 3. Migrate Messages
     console.log("Migrating messages...");
@@ -116,20 +199,36 @@ async function runMigration() {
         messagesUpdated++;
       }
     }
-    console.log(`✅ Messages migration complete. Updated ${messagesUpdated} messages.`);
-
+    console.log(
+      `✅ Messages migration complete. Updated ${messagesUpdated} messages.`,
+    );
     console.log("🎉 All migrations completed successfully!");
+
+    return {
+      usersUpdated,
+      conversationsUpdated,
+      unboundedRemovedCount,
+      lastMessageBackfilledCount,
+      messagesUpdated,
+    };
   } catch (error) {
+    exitCode = 1;
     console.error("Migration failed:", error);
+    throw error;
   } finally {
-    await mongoose.disconnect();
-    process.exit(0);
+    if (disconnectOnFinish && didConnectHere) {
+      await mongoose.disconnect();
+    }
+    if (exitOnFinish) {
+      process.exit(exitCode);
+    }
   }
 }
 
 if (process.argv[1] && process.argv[1].endsWith("migrateSchemas.js")) {
-  runMigration();
+  runMigration({ disconnectOnFinish: true, exitOnFinish: true }).catch(() => {
+    process.exit(1);
+  });
 }
 
 export default runMigration;
-

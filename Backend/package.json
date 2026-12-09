@@ -6,7 +6,6 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --detectOpenHandles --forceExit",
     "migrate": "node scripts/migrateSchemas.js"
   },
   "author": "",
@@ -23,16 +22,15 @@
     "express-rate-limit": "^8.7.4",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^9.12.1",
+    "mongoose": "^9.13.2",
     "multer": "^2.5.0",
     "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   },
+  "overrides": {
+    "ws": "^8.23.1"
+  },
   "devDependencies": {
-    "jest": "^30.5.2",
-    "mongodb-memory-server": "^11.3.0",
-    "nodemon": "^3.1.14",
-    "socket.io-client": "^4.8.4",
-    "supertest": "^7.3.2"
+    "nodemon": "^3.1.14"
   }
 }

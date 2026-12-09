@@ -27,7 +27,10 @@ export const getDatabaseState = () => mongoose.connection.readyState;
 const connectDB = async () => {
   registerConnectionListeners();
 
-  if (mongoose.connection.readyState === 1 || mongoose.connection.readyState === 2) {
+  if (
+    mongoose.connection.readyState === 1 ||
+    mongoose.connection.readyState === 2
+  ) {
     return mongoose.connection;
   }
 
@@ -40,7 +43,7 @@ const connectDB = async () => {
     console.error("Failed to connect to MongoDB:", error.message);
     if (error.name === "MongooseServerSelectionError") {
       console.error(
-        "Check that MongoDB is reachable and your current IP address is whitelisted in MongoDB Atlas Network Access."
+        "Check that MongoDB is reachable and your current IP address is whitelisted in MongoDB Atlas Network Access.",
       );
     }
     throw error;

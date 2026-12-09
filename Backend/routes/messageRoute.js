@@ -22,7 +22,7 @@ router
     isAuthenticated,
     validateObjectIdParam("id"),
     validate({ body: sendMessageSchema }),
-    sendMessage
+    sendMessage,
   );
 
 router
@@ -31,7 +31,7 @@ router
     isAuthenticated,
     validateObjectIdParam("id"),
     validate({ query: messageQuerySchema }),
-    getMessage
+    getMessage,
   );
 
 router
@@ -40,7 +40,7 @@ router
     isAuthenticated,
     validateObjectIdParam("id"),
     validate({ body: reactionSchema }),
-    addReaction
+    addReaction,
   )
   .delete(isAuthenticated, validateObjectIdParam("id"), removeReaction);
 

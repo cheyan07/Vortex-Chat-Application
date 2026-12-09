@@ -1,24 +1,87 @@
 import Conversation from "../models/conversationModel.js";
 import User from "../models/userModel.js";
+import Message from "../models/messageModel.js";
+import mongoose from "mongoose";
 import { io } from "../socket/socket.js";
+import { sanitizeUserForViewer } from "../utils/sanitizeUser.js";
 
-/**
- * Helper to check whether a user is an admin of a conversation
- */
+const PARTICIPANT_PUBLIC_FIELDS =
+  "fullName userName profilePhoto profilePhotoVisibility gender";
+
+const sanitizeGroupForViewer = (groupDoc, viewerId = null) => {
+  if (!groupDoc) return groupDoc;
+  const raw =
+    typeof groupDoc.toObject === "function"
+      ? groupDoc.toObject()
+      : { ...groupDoc };
+  if (Array.isArray(raw.participants)) {
+    raw.participants = raw.participants.map((p) =>
+      p && typeof p === "object" && p._id
+        ? sanitizeUserForViewer(p, viewerId)
+        : p,
+    );
+  }
+  if (Array.isArray(raw.participantsMeta)) {
+    raw.participantsMeta = raw.participantsMeta.map((m) => ({
+      ...m,
+      user:
+        m?.user && typeof m.user === "object" && m.user._id
+          ? sanitizeUserForViewer(m.user, viewerId)
+          : m?.user,
+    }));
+  }
+  return raw;
+};
+
+const emitGroupEvent = (participantIds, event, buildPayload) => {
+  const seen = new Set();
+  for (const pId of participantIds || []) {
+    const idStr = (pId?._id || pId)?.toString();
+    if (!idStr || seen.has(idStr)) continue;
+    seen.add(idStr);
+    io.to(`user:${idStr}`).emit(event, buildPayload(idStr));
+  }
+};
+
 const isUserAdmin = (conversation, userId) => {
   const meta = conversation.participantsMeta?.find(
-    (p) => p.user?.toString() === userId.toString()
+    (p) => p.user?.toString() === userId.toString(),
   );
   return meta?.role === "GROUP_ADMIN";
 };
 
-/**
- * Create a new group conversation
- */
+const populateGroupById = (groupId) =>
+  Conversation.findById(groupId)
+    .populate("participants", PARTICIPANT_PUBLIC_FIELDS)
+    .populate("participantsMeta.user", PARTICIPANT_PUBLIC_FIELDS);
+
+const findGroupAndAuthorizeAdmin = async (
+  groupId,
+  userId,
+  res,
+  forbiddenMessage,
+) => {
+  const group = await Conversation.findOne({ _id: groupId, type: "GROUP" });
+  if (!group) {
+    res.status(404).json({ success: false, message: "Group not found" });
+    return null;
+  }
+  if (!isUserAdmin(group, userId)) {
+    res.status(403).json({ success: false, message: forbiddenMessage });
+    return null;
+  }
+  return group;
+};
+
 export const createGroup = async (req, res) => {
   try {
     const creatorId = req.id;
-    const { groupName, groupDescription = "", members = [], groupPhoto = "" } = req.body || {};
+    const {
+      groupName,
+      groupDescription = "",
+      members = [],
+      groupPhoto = "",
+    } = req.body || {};
 
     if (!groupName || !groupName.trim()) {
       return res.status(400).json({
@@ -31,7 +94,7 @@ export const createGroup = async (req, res) => {
     const memberSet = new Set(
       members
         .map((m) => m.toString())
-        .filter((m) => m !== creatorId.toString())
+        .filter((m) => m !== creatorId.toString()),
     );
 
     if (memberSet.size === 0) {
@@ -44,7 +107,9 @@ export const createGroup = async (req, res) => {
     const uniqueMemberIds = Array.from(memberSet);
 
     // Verify all members exist
-    const validUsersCount = await User.countDocuments({ _id: { $in: uniqueMemberIds } });
+    const validUsersCount = await User.countDocuments({
+      _id: { $in: uniqueMemberIds },
+    });
     if (validUsersCount !== uniqueMemberIds.length) {
       return res.status(400).json({
         success: false,
@@ -75,32 +140,27 @@ export const createGroup = async (req, res) => {
       createdBy: creatorId,
       participants,
       participantsMeta,
-      messages: [],
     });
 
-    const populatedGroup = await Conversation.findById(groupConversation._id)
-      .populate("participants", "fullName userName profilePhoto")
-      .populate("participantsMeta.user", "fullName userName profilePhoto");
+    const populatedGroup = await populateGroupById(groupConversation._id);
 
-    // Real-time broadcast to all participants
-    participants.forEach((pId) => {
-      io.to(`user:${pId.toString()}`).emit("groupCreated", populatedGroup);
-    });
+    emitGroupEvent(participants, "groupCreated", (viewerId) =>
+      sanitizeGroupForViewer(populatedGroup, viewerId),
+    );
 
     return res.status(201).json({
       success: true,
       message: "Group created successfully",
-      group: populatedGroup,
+      group: sanitizeGroupForViewer(populatedGroup, creatorId),
     });
   } catch (error) {
     console.error("createGroup error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
-/**
- * Get details of a group conversation
- */
 export const getGroupDetails = async (req, res) => {
   try {
     const userId = req.id;
@@ -111,8 +171,8 @@ export const getGroupDetails = async (req, res) => {
       type: "GROUP",
       participants: userId,
     })
-      .populate("participants", "fullName userName profilePhoto")
-      .populate("participantsMeta.user", "fullName userName profilePhoto")
+      .populate("participants", PARTICIPANT_PUBLIC_FIELDS)
+      .populate("participantsMeta.user", PARTICIPANT_PUBLIC_FIELDS)
       .populate("createdBy", "fullName userName");
 
     if (!group) {
@@ -124,64 +184,56 @@ export const getGroupDetails = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      group,
+      group: sanitizeGroupForViewer(group, userId),
     });
   } catch (error) {
     console.error("getGroupDetails error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
-/**
- * Update group metadata (Admin only)
- */
 export const updateGroup = async (req, res) => {
   try {
     const userId = req.id;
     const groupId = req.params.id;
     const { groupName, groupDescription, groupPhoto } = req.body;
 
-    const group = await Conversation.findOne({ _id: groupId, type: "GROUP" });
-    if (!group) {
-      return res.status(404).json({ success: false, message: "Group not found" });
-    }
-
-    if (!isUserAdmin(group, userId)) {
-      return res.status(403).json({
-        success: false,
-        message: "Only group administrators can modify group information",
-      });
-    }
+    const group = await findGroupAndAuthorizeAdmin(
+      groupId,
+      userId,
+      res,
+      "Only group administrators can modify group information",
+    );
+    if (!group) return;
 
     if (groupName !== undefined) group.groupName = groupName.trim();
-    if (groupDescription !== undefined) group.groupDescription = groupDescription.trim();
+    if (groupDescription !== undefined)
+      group.groupDescription = groupDescription.trim();
     if (groupPhoto !== undefined) group.groupPhoto = groupPhoto;
 
     await group.save();
 
-    const populatedGroup = await Conversation.findById(groupId)
-      .populate("participants", "fullName userName profilePhoto")
-      .populate("participantsMeta.user", "fullName userName profilePhoto");
+    const populatedGroup = await populateGroupById(groupId);
 
-    io.to(`conversation:${groupId}`).emit("groupUpdated", populatedGroup);
-    group.participants.forEach((pId) => {
-      io.to(`user:${pId.toString()}`).emit("groupUpdated", populatedGroup);
-    });
+    emitGroupEvent(group.participants, "groupUpdated", (viewerId) =>
+      sanitizeGroupForViewer(populatedGroup, viewerId),
+    );
 
     return res.status(200).json({
       success: true,
       message: "Group updated successfully",
-      group: populatedGroup,
+      group: sanitizeGroupForViewer(populatedGroup, userId),
     });
   } catch (error) {
     console.error("updateGroup error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
-/**
- * Add members to a group (Admin only)
- */
 export const addMembers = async (req, res) => {
   try {
     const userId = req.id;
@@ -195,21 +247,19 @@ export const addMembers = async (req, res) => {
       });
     }
 
-    const group = await Conversation.findOne({ _id: groupId, type: "GROUP" });
-    if (!group) {
-      return res.status(404).json({ success: false, message: "Group not found" });
-    }
+    const group = await findGroupAndAuthorizeAdmin(
+      groupId,
+      userId,
+      res,
+      "Only group administrators can add new members",
+    );
+    if (!group) return;
 
-    if (!isUserAdmin(group, userId)) {
-      return res.status(403).json({
-        success: false,
-        message: "Only group administrators can add new members",
-      });
-    }
-
-    const existingParticipantIds = new Set(group.participants.map((p) => p.toString()));
+    const existingParticipantIds = new Set(
+      group.participants.map((p) => p.toString()),
+    );
     const newMembersToAdd = Array.from(
-      new Set(members.map((m) => m.toString()))
+      new Set(members.map((m) => m.toString())),
     ).filter((mId) => !existingParticipantIds.has(mId));
 
     if (newMembersToAdd.length === 0) {
@@ -219,8 +269,9 @@ export const addMembers = async (req, res) => {
       });
     }
 
-    // Verify valid users
-    const validUsersCount = await User.countDocuments({ _id: { $in: newMembersToAdd } });
+    const validUsersCount = await User.countDocuments({
+      _id: { $in: newMembersToAdd },
+    });
     if (validUsersCount !== newMembersToAdd.length) {
       return res.status(400).json({
         success: false,
@@ -239,56 +290,42 @@ export const addMembers = async (req, res) => {
 
     await group.save();
 
-    const populatedGroup = await Conversation.findById(groupId)
-      .populate("participants", "fullName userName profilePhoto")
-      .populate("participantsMeta.user", "fullName userName profilePhoto");
+    const populatedGroup = await populateGroupById(groupId);
 
-    io.to(`conversation:${groupId}`).emit("groupMemberAdded", {
-      group: populatedGroup,
+    emitGroupEvent(group.participants, "groupMemberAdded", (viewerId) => ({
+      group: sanitizeGroupForViewer(populatedGroup, viewerId),
       addedMembers: newMembersToAdd,
-    });
-    populatedGroup.participants.forEach((p) => {
-      io.to(`user:${p._id.toString()}`).emit("groupMemberAdded", {
-        group: populatedGroup,
-        addedMembers: newMembersToAdd,
-      });
-    });
+    }));
 
     return res.status(200).json({
       success: true,
       message: `${newMembersToAdd.length} member(s) added successfully`,
-      group: populatedGroup,
+      group: sanitizeGroupForViewer(populatedGroup, userId),
     });
   } catch (error) {
     console.error("addMembers error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
-/**
- * Remove a member from a group (Admin only)
- */
 export const removeMember = async (req, res) => {
   try {
     const adminId = req.id;
     const groupId = req.params.id;
     const memberToRemoveId = req.params.userId;
 
-    const group = await Conversation.findOne({ _id: groupId, type: "GROUP" });
-    if (!group) {
-      return res.status(404).json({ success: false, message: "Group not found" });
-    }
+    const group = await findGroupAndAuthorizeAdmin(
+      groupId,
+      adminId,
+      res,
+      "Only group administrators can remove members",
+    );
+    if (!group) return;
 
-    if (!isUserAdmin(group, adminId)) {
-      return res.status(403).json({
-        success: false,
-        message: "Only group administrators can remove members",
-      });
-    }
-
-    // Ensure target is actually in group
     const isMember = group.participants.some(
-      (p) => p.toString() === memberToRemoveId.toString()
+      (p) => p.toString() === memberToRemoveId.toString(),
     );
     if (!isMember) {
       return res.status(404).json({
@@ -299,12 +336,12 @@ export const removeMember = async (req, res) => {
 
     // Check if member to remove is an admin
     const targetMeta = group.participantsMeta.find(
-      (p) => p.user.toString() === memberToRemoveId.toString()
+      (p) => p.user.toString() === memberToRemoveId.toString(),
     );
 
     if (targetMeta?.role === "GROUP_ADMIN") {
       const adminCount = group.participantsMeta.filter(
-        (p) => p.role === "GROUP_ADMIN"
+        (p) => p.role === "GROUP_ADMIN",
       ).length;
       if (adminCount <= 1) {
         return res.status(400).json({
@@ -315,45 +352,38 @@ export const removeMember = async (req, res) => {
     }
 
     group.participants = group.participants.filter(
-      (p) => p.toString() !== memberToRemoveId.toString()
+      (p) => p.toString() !== memberToRemoveId.toString(),
     );
     group.participantsMeta = group.participantsMeta.filter(
-      (p) => p.user.toString() !== memberToRemoveId.toString()
+      (p) => p.user.toString() !== memberToRemoveId.toString(),
     );
 
     await group.save();
 
-    const populatedGroup = await Conversation.findById(groupId)
-      .populate("participants", "fullName userName profilePhoto")
-      .populate("participantsMeta.user", "fullName userName profilePhoto");
+    const populatedGroup = await populateGroupById(groupId);
 
-    io.to(`conversation:${groupId}`).emit("groupMemberRemoved", {
-      group: populatedGroup,
-      removedUserId: memberToRemoveId,
-    });
+    // Evict all sockets of removed user from the conversation room immediately
+    io.in(`user:${memberToRemoveId}`).socketsLeave(`conversation:${groupId}`);
     io.to(`user:${memberToRemoveId}`).emit("removedFromGroup", { groupId });
 
-    populatedGroup.participants.forEach((p) => {
-      io.to(`user:${p._id.toString()}`).emit("groupMemberRemoved", {
-        group: populatedGroup,
-        removedUserId: memberToRemoveId,
-      });
-    });
+    emitGroupEvent(group.participants, "groupMemberRemoved", (viewerId) => ({
+      group: sanitizeGroupForViewer(populatedGroup, viewerId),
+      removedUserId: memberToRemoveId,
+    }));
 
     return res.status(200).json({
       success: true,
       message: "Member removed successfully",
-      group: populatedGroup,
+      group: sanitizeGroupForViewer(populatedGroup, adminId),
     });
   } catch (error) {
     console.error("removeMember error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
-/**
- * Update member role (Promote to Admin or Demote to Member)
- */
 export const updateMemberRole = async (req, res) => {
   try {
     const adminId = req.id;
@@ -368,19 +398,14 @@ export const updateMemberRole = async (req, res) => {
       });
     }
 
-    const group = await Conversation.findOne({ _id: groupId, type: "GROUP" });
-    if (!group) {
-      return res.status(404).json({ success: false, message: "Group not found" });
-    }
+    const group = await findGroupAndAuthorizeAdmin(
+      groupId,
+      adminId,
+      res,
+      "Only group administrators can modify member roles",
+    );
+    if (!group) return;
 
-    if (!isUserAdmin(group, adminId)) {
-      return res.status(403).json({
-        success: false,
-        message: "Only group administrators can modify member roles",
-      });
-    }
-
-    // Self-modification prevention check: user cannot modify their own role
     if (adminId.toString() === targetUserId.toString()) {
       return res.status(400).json({
         success: false,
@@ -389,7 +414,7 @@ export const updateMemberRole = async (req, res) => {
     }
 
     const targetMeta = group.participantsMeta.find(
-      (p) => p.user.toString() === targetUserId.toString()
+      (p) => p.user.toString() === targetUserId.toString(),
     );
 
     if (!targetMeta) {
@@ -402,7 +427,7 @@ export const updateMemberRole = async (req, res) => {
     // Demoting check: ensure at least one admin remains
     if (role === "GROUP_MEMBER" && targetMeta.role === "GROUP_ADMIN") {
       const adminCount = group.participantsMeta.filter(
-        (p) => p.role === "GROUP_ADMIN"
+        (p) => p.role === "GROUP_ADMIN",
       ).length;
       if (adminCount <= 1) {
         return res.status(400).json({
@@ -415,37 +440,27 @@ export const updateMemberRole = async (req, res) => {
     targetMeta.role = role;
     await group.save();
 
-    const populatedGroup = await Conversation.findById(groupId)
-      .populate("participants", "fullName userName profilePhoto")
-      .populate("participantsMeta.user", "fullName userName profilePhoto");
+    const populatedGroup = await populateGroupById(groupId);
 
-    io.to(`conversation:${groupId}`).emit("groupRoleUpdated", {
-      group: populatedGroup,
+    emitGroupEvent(group.participants, "groupRoleUpdated", (viewerId) => ({
+      group: sanitizeGroupForViewer(populatedGroup, viewerId),
       userId: targetUserId,
       newRole: role,
-    });
-    populatedGroup.participants.forEach((p) => {
-      io.to(`user:${p._id.toString()}`).emit("groupRoleUpdated", {
-        group: populatedGroup,
-        userId: targetUserId,
-        newRole: role,
-      });
-    });
+    }));
 
     return res.status(200).json({
       success: true,
       message: `User role updated to ${role}`,
-      group: populatedGroup,
+      group: sanitizeGroupForViewer(populatedGroup, adminId),
     });
   } catch (error) {
     console.error("updateMemberRole error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
-/**
- * Leave group with safeguards
- */
 export const leaveGroup = async (req, res) => {
   try {
     const userId = req.id;
@@ -465,23 +480,26 @@ export const leaveGroup = async (req, res) => {
     }
 
     const userMeta = group.participantsMeta.find(
-      (p) => p.user.toString() === userId.toString()
+      (p) => p.user.toString() === userId.toString(),
     );
     const wasAdmin = userMeta?.role === "GROUP_ADMIN";
 
     // Remove user from participants
     group.participants = group.participants.filter(
-      (p) => p.toString() !== userId.toString()
+      (p) => p.toString() !== userId.toString(),
     );
     group.participantsMeta = group.participantsMeta.filter(
-      (p) => p.user.toString() !== userId.toString()
+      (p) => p.user.toString() !== userId.toString(),
     );
+
+    // Evict leaving user's sockets from the conversation room immediately
+    io.in(`user:${userId}`).socketsLeave(`conversation:${groupId}`);
 
     // If no participants left, conversation is empty
     if (group.participants.length > 0) {
       // If leaving user was admin, check if any admins remain
       const remainingAdmins = group.participantsMeta.filter(
-        (p) => p.role === "GROUP_ADMIN"
+        (p) => p.role === "GROUP_ADMIN",
       );
 
       // Safeguard: automatically promote earliest remaining member if last admin leaves
@@ -491,22 +509,13 @@ export const leaveGroup = async (req, res) => {
 
       await group.save();
 
-      const populatedGroup = await Conversation.findById(groupId)
-        .populate("participants", "fullName userName profilePhoto")
-        .populate("participantsMeta.user", "fullName userName profilePhoto");
+      const populatedGroup = await populateGroupById(groupId);
 
-      io.to(`conversation:${groupId}`).emit("groupMemberRemoved", {
-        group: populatedGroup,
+      emitGroupEvent(group.participants, "groupMemberRemoved", (viewerId) => ({
+        group: sanitizeGroupForViewer(populatedGroup, viewerId),
         removedUserId: userId,
-      });
-      populatedGroup.participants.forEach((p) => {
-        io.to(`user:${p._id.toString()}`).emit("groupMemberRemoved", {
-          group: populatedGroup,
-          removedUserId: userId,
-        });
-      });
+      }));
     } else {
-      // All members left: remove group
       await Conversation.findByIdAndDelete(groupId);
     }
 
@@ -516,41 +525,60 @@ export const leaveGroup = async (req, res) => {
     });
   } catch (error) {
     console.error("leaveGroup error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
-/**
- * Get all conversations for the authenticated user (both DIRECT and GROUP)
- */
 export const getUserConversations = async (req, res) => {
   try {
     const userId = req.id;
 
     const conversations = await Conversation.find({ participants: userId })
-      .populate("participants", "fullName userName profilePhoto profilePhotoVisibility gender")
+      .populate("participants", PARTICIPANT_PUBLIC_FIELDS)
       .populate("lastMessage")
       .sort({ updatedAt: -1 })
       .lean();
 
+    // Compute unread message counts for group conversations
+    const groupIds = conversations
+      .filter((c) => c.type === "GROUP")
+      .map((c) => c._id);
+
+    let groupUnreadMap = new Map();
+    if (groupIds.length > 0) {
+      const groupUnreadAgg = await Message.aggregate([
+        {
+          $match: {
+            conversationId: { $in: groupIds },
+            senderId: { $ne: new mongoose.Types.ObjectId(userId) },
+            "readMetadata.userId": { $ne: new mongoose.Types.ObjectId(userId) },
+          },
+        },
+        {
+          $group: {
+            _id: "$conversationId",
+            count: { $sum: 1 },
+          },
+        },
+      ]);
+      for (const item of groupUnreadAgg) {
+        if (item._id) {
+          groupUnreadMap.set(item._id.toString(), item.count);
+        }
+      }
+    }
+
     // Sanitize profile photos for direct conversation partners
     const sanitizedConversations = conversations.map((conv) => {
-      const sanitizedParticipants = conv.participants.map((p) => {
-        const isOwner = p._id.toString() === userId.toString();
-        const showPhoto = isOwner || p.profilePhotoVisibility === "PUBLIC";
-        const defaultPhoto =
-          p.gender === "female"
-            ? "https://tinyurl.com/3xcr7zdf"
-            : "https://tinyurl.com/mr473d5w";
-
-        return {
-          ...p,
-          profilePhoto: showPhoto && p.profilePhoto ? p.profilePhoto : defaultPhoto,
-        };
-      });
+      const sanitizedParticipants = conv.participants.map((p) =>
+        sanitizeUserForViewer(p, userId),
+      );
 
       return {
         ...conv,
+        unreadCount: groupUnreadMap.get(conv._id.toString()) || 0,
         participants: sanitizedParticipants,
       };
     });
@@ -561,7 +589,8 @@ export const getUserConversations = async (req, res) => {
     });
   } catch (error) {
     console.error("getUserConversations error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
-

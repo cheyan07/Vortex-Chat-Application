@@ -3,6 +3,61 @@ import Conversation from "../models/conversationModel.js";
 import Message from "../models/messageModel.js";
 import User from "../models/userModel.js";
 import { io, isUserOnline } from "../socket/socket.js";
+import { sanitizeUserForViewer } from "../utils/sanitizeUser.js";
+
+const SENDER_PUBLIC_FIELDS =
+  "fullName userName profilePhoto profilePhotoVisibility gender";
+
+const sanitizeMessageForViewer = (msgDoc, viewerId = null) => {
+  if (!msgDoc) return msgDoc;
+  const raw =
+    typeof msgDoc.toObject === "function" ? msgDoc.toObject() : { ...msgDoc };
+  if (raw.senderId && typeof raw.senderId === "object" && raw.senderId._id) {
+    raw.senderId = sanitizeUserForViewer(raw.senderId, viewerId);
+  }
+  return raw;
+};
+
+const isConversationMember = (conversation, userId) =>
+  conversation.participants.some((p) => p.toString() === userId.toString());
+
+// Single chained broadcast deduplicates sockets across conversation and user rooms
+const emitToConversationAndParticipants = (conversation, event, payload) => {
+  let emitter = io.to(`conversation:${conversation._id}`);
+  for (const pId of conversation.participants) {
+    emitter = emitter.to(`user:${pId.toString()}`);
+  }
+  emitter.emit(event, payload);
+};
+
+const emitReactionUpdated = (conversation, message) =>
+  emitToConversationAndParticipants(conversation, "reactionUpdated", {
+    messageId: message._id,
+    conversationId: message.conversationId,
+    reactions: message.reactions,
+  });
+
+const findMessageForParticipant = async (
+  messageId,
+  userId,
+  res,
+  forbiddenMessage,
+) => {
+  const message = await Message.findById(messageId);
+  if (!message) {
+    res.status(404).json({ success: false, message: "Message not found" });
+    return null;
+  }
+  const conversation = await Conversation.findOne({
+    _id: message.conversationId,
+    participants: userId,
+  });
+  if (!conversation) {
+    res.status(403).json({ success: false, message: forbiddenMessage });
+    return null;
+  }
+  return { message, conversation };
+};
 
 export const sendMessage = async (req, res) => {
   try {
@@ -27,12 +82,22 @@ export const sendMessage = async (req, res) => {
       const existing = await Message.findOne({
         senderId,
         idempotencyKey: cleanIdempotencyKey,
-      }).populate("senderId", "fullName userName profilePhoto");
+      }).populate("senderId", SENDER_PUBLIC_FIELDS);
 
       if (existing) {
+        const sameTarget =
+          existing.conversationId?.toString() === targetId.toString() ||
+          existing.receiverId?.toString() === targetId.toString();
+        if (!sameTarget) {
+          return res.status(409).json({
+            success: false,
+            message:
+              "Idempotency key already used for a different conversation",
+          });
+        }
         return res.status(200).json({
           success: true,
-          newMessage: existing,
+          newMessage: sanitizeMessageForViewer(existing, senderId),
           isDuplicate: true,
         });
       }
@@ -41,15 +106,10 @@ export const sendMessage = async (req, res) => {
     let conversation = null;
     let receiverId = null;
 
-    // Check if targetId is an existing conversation (e.g. Group conversation or existing Direct ID)
     const existingConv = await Conversation.findById(targetId);
 
     if (existingConv) {
-      // Ensure sender is a participant
-      const isParticipant = existingConv.participants.some(
-        (p) => p.toString() === senderId.toString()
-      );
-      if (!isParticipant) {
+      if (!isConversationMember(existingConv, senderId)) {
         return res.status(403).json({
           success: false,
           message: "You are not a member of this conversation",
@@ -58,12 +118,11 @@ export const sendMessage = async (req, res) => {
       conversation = existingConv;
       if (conversation.type === "DIRECT") {
         const otherParticipant = conversation.participants.find(
-          (p) => p.toString() !== senderId.toString()
+          (p) => p.toString() !== senderId.toString(),
         );
         receiverId = otherParticipant ? otherParticipant.toString() : null;
       }
     } else {
-      // Target is a recipient user ID for a direct conversation
       receiverId = targetId;
       if (receiverId.toString() === senderId.toString()) {
         return res.status(400).json({
@@ -95,7 +154,7 @@ export const sendMessage = async (req, res) => {
         if (conversation && !conversation.directKey) {
           await Conversation.updateOne(
             { _id: conversation._id, directKey: { $exists: false } },
-            { $set: { directKey } }
+            { $set: { directKey } },
           );
           conversation.directKey = directKey;
         }
@@ -151,11 +210,11 @@ export const sendMessage = async (req, res) => {
         const existing = await Message.findOne({
           senderId,
           idempotencyKey: cleanIdempotencyKey,
-        }).populate("senderId", "fullName userName profilePhoto");
+        }).populate("senderId", SENDER_PUBLIC_FIELDS);
         if (existing) {
           return res.status(200).json({
             success: true,
-            newMessage: existing,
+            newMessage: sanitizeMessageForViewer(existing, senderId),
             isDuplicate: true,
           });
         }
@@ -163,24 +222,30 @@ export const sendMessage = async (req, res) => {
       throw msgErr;
     }
 
-    // Atomic update prevents Mongoose VersionError under simultaneous group messages
+    // Atomic update maintains the latest message reference on Conversation
     await Conversation.findByIdAndUpdate(conversation._id, {
       $set: { lastMessage: newMessage._id },
-      $push: { messages: newMessage._id },
     });
 
     const populatedMessage = await Message.findById(newMessage._id).populate(
       "senderId",
-      "fullName userName profilePhoto"
+      SENDER_PUBLIC_FIELDS,
     );
 
-    // Socket.IO real-time emission
+    const payloadForRecipients = {
+      ...sanitizeMessageForViewer(populatedMessage, null),
+      conversationType: conversation.type,
+    };
+    const payloadForSender = {
+      ...sanitizeMessageForViewer(populatedMessage, senderId),
+      conversationType: conversation.type,
+    };
+
     if (isDirect && receiverId) {
-      // Deliver to recipient's personal room (all their devices/tabs)
-      io.to(`user:${receiverId}`).emit("newMessage", populatedMessage);
+      io.to(`user:${receiverId}`).emit("newMessage", payloadForRecipients);
+      io.to(`user:${senderId}`).emit("newMessage", payloadForSender);
 
       if (recipientOnline) {
-        // Emit delivery confirmation to sender
         io.to(`user:${senderId}`).emit("messagesDelivered", {
           messageIds: [populatedMessage._id],
           deliveredTo: receiverId,
@@ -188,23 +253,22 @@ export const sendMessage = async (req, res) => {
         });
       }
     } else {
-      // Group message: broadcast to group conversation room
-      io.to(`conversation:${conversation._id}`).emit("newMessage", populatedMessage);
-      // Also emit to all participants' rooms in case they haven't joined room yet
-      conversation.participants.forEach((participantId) => {
-        if (participantId.toString() !== senderId.toString()) {
-          io.to(`user:${participantId.toString()}`).emit("newMessage", populatedMessage);
-        }
-      });
+      emitToConversationAndParticipants(
+        conversation,
+        "newMessage",
+        payloadForRecipients,
+      );
     }
 
     return res.status(200).json({
       success: true,
-      newMessage: populatedMessage,
+      newMessage: payloadForSender,
     });
   } catch (err) {
     console.error("sendMessage error:", err);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -231,11 +295,7 @@ export const getMessage = async (req, res) => {
       return res.status(200).json([]);
     }
 
-    // Verify user is a participant
-    const isMember = conversation.participants.some(
-      (p) => p.toString() === senderId.toString()
-    );
-    if (!isMember) {
+    if (!isConversationMember(conversation, senderId)) {
       return res.status(403).json({
         success: false,
         message: "You are not a member of this conversation",
@@ -252,7 +312,10 @@ export const getMessage = async (req, res) => {
       if (cursorMessage) {
         messageQuery.$or = [
           { createdAt: { $lt: cursorMessage.createdAt } },
-          { createdAt: cursorMessage.createdAt, _id: { $lt: cursorMessage._id } },
+          {
+            createdAt: cursorMessage.createdAt,
+            _id: { $lt: cursorMessage._id },
+          },
         ];
       }
     }
@@ -260,33 +323,56 @@ export const getMessage = async (req, res) => {
     const messages = await Message.find(messageQuery)
       .sort({ createdAt: -1, _id: -1 })
       .limit(limitNum)
-      .populate("senderId", "fullName userName profilePhoto")
+      .populate("senderId", SENDER_PUBLIC_FIELDS)
       .lean();
 
     // Reverse to chronological order (oldest to newest)
     messages.reverse();
 
-    // Automatically mark unread messages as READ for the opening user
-    const unreadMessages = messages.filter(
-      (m) =>
-        m.senderId?._id &&
-        m.senderId._id.toString() !== senderId.toString() &&
-        m.status !== "READ"
+    const sanitizedMessages = messages.map((m) =>
+      sanitizeMessageForViewer(m, senderId),
     );
+
+    const isGroupConv = conversation.type === "GROUP";
+
+    // Automatically mark unread messages as READ for the opening user
+    // For GROUP chats, check per-user readMetadata so every member records their own read receipt
+    const unreadMessages = sanitizedMessages.filter((m) => {
+      if (
+        !m.senderId?._id ||
+        m.senderId._id.toString() === senderId.toString()
+      ) {
+        return false;
+      }
+      if (isGroupConv) {
+        return !m.readMetadata?.some(
+          (r) => r.userId?.toString() === senderId.toString(),
+        );
+      }
+      return m.status !== "READ";
+    });
 
     if (unreadMessages.length > 0) {
       const now = new Date();
       const unreadIds = unreadMessages.map((m) => m._id);
 
       await Promise.all([
-        Message.updateMany({ _id: { $in: unreadIds } }, { $set: { status: "READ" } }),
         Message.updateMany(
-          { _id: { $in: unreadIds }, "readMetadata.userId": { $ne: senderId } },
-          { $push: { readMetadata: { userId: senderId, readAt: now } } }
+          { _id: { $in: unreadIds } },
+          { $set: { status: "READ" } },
         ),
         Message.updateMany(
-          { _id: { $in: unreadIds }, "deliveryMetadata.userId": { $ne: senderId } },
-          { $push: { deliveryMetadata: { userId: senderId, deliveredAt: now } } }
+          { _id: { $in: unreadIds }, "readMetadata.userId": { $ne: senderId } },
+          { $push: { readMetadata: { userId: senderId, readAt: now } } },
+        ),
+        Message.updateMany(
+          {
+            _id: { $in: unreadIds },
+            "deliveryMetadata.userId": { $ne: senderId },
+          },
+          {
+            $push: { deliveryMetadata: { userId: senderId, deliveredAt: now } },
+          },
         ),
       ]);
 
@@ -297,7 +383,7 @@ export const getMessage = async (req, res) => {
 
       // Notify the senders
       const senders = new Set(
-        unreadMessages.map((m) => m.senderId?._id?.toString()).filter(Boolean)
+        unreadMessages.map((m) => m.senderId?._id?.toString()).filter(Boolean),
       );
       senders.forEach((sId) => {
         io.to(`user:${sId}`).emit("messagesRead", {
@@ -307,12 +393,24 @@ export const getMessage = async (req, res) => {
           readAt: now,
         });
       });
+
+      // Sync unread badge clearing across reader's other tabs
+      io.to(`user:${senderId}`).emit("conversationRead", {
+        conversationId: conversation._id,
+        targetId,
+        conversationType: conversation.type,
+        readBy: senderId,
+        readAt: now,
+        messageIds: unreadIds,
+      });
     }
 
-    return res.status(200).json(messages);
+    return res.status(200).json(sanitizedMessages);
   } catch (err) {
     console.error("getMessage error:", err);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -323,36 +421,28 @@ export const addReaction = async (req, res) => {
     const { emoji } = req.body;
 
     if (!emoji) {
-      return res.status(400).json({ success: false, message: "Emoji is required" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Emoji is required" });
     }
 
-    const message = await Message.findById(messageId);
-    if (!message) {
-      return res.status(404).json({ success: false, message: "Message not found" });
-    }
-
-    const conversation = await Conversation.findOne({
-      _id: message.conversationId,
-      participants: userId,
-    });
-
-    if (!conversation) {
-      return res.status(403).json({
-        success: false,
-        message: "You are not authorized to react to this message",
-      });
-    }
+    const target = await findMessageForParticipant(
+      messageId,
+      userId,
+      res,
+      "You are not authorized to react to this message",
+    );
+    if (!target) return;
+    const { message, conversation } = target;
 
     const existingIndex = message.reactions.findIndex(
-      (r) => r.userId.toString() === userId.toString()
+      (r) => r.userId.toString() === userId.toString(),
     );
 
     if (existingIndex > -1) {
       if (message.reactions[existingIndex].emoji === emoji) {
-        // Toggle off
         message.reactions.splice(existingIndex, 1);
       } else {
-        // Update reaction
         message.reactions[existingIndex].emoji = emoji;
         message.reactions[existingIndex].createdAt = new Date();
       }
@@ -366,16 +456,7 @@ export const addReaction = async (req, res) => {
 
     await message.save();
 
-    const payload = {
-      messageId: message._id,
-      conversationId: message.conversationId,
-      reactions: message.reactions,
-    };
-
-    io.to(`conversation:${message.conversationId}`).emit("reactionUpdated", payload);
-    conversation.participants.forEach((pId) => {
-      io.to(`user:${pId.toString()}`).emit("reactionUpdated", payload);
-    });
+    emitReactionUpdated(conversation, message);
 
     return res.status(200).json({
       success: true,
@@ -383,7 +464,9 @@ export const addReaction = async (req, res) => {
     });
   } catch (err) {
     console.error("addReaction error:", err);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -392,37 +475,21 @@ export const removeReaction = async (req, res) => {
     const userId = req.id;
     const messageId = req.params.id;
 
-    const message = await Message.findById(messageId);
-    if (!message) {
-      return res.status(404).json({ success: false, message: "Message not found" });
-    }
-
-    const conversation = await Conversation.findOne({
-      _id: message.conversationId,
-      participants: userId,
-    });
-    if (!conversation) {
-      return res.status(403).json({
-        success: false,
-        message: "You are not authorized to modify reactions on this message",
-      });
-    }
+    const target = await findMessageForParticipant(
+      messageId,
+      userId,
+      res,
+      "You are not authorized to modify reactions on this message",
+    );
+    if (!target) return;
+    const { message, conversation } = target;
 
     message.reactions = message.reactions.filter(
-      (r) => r.userId?.toString() !== userId.toString()
+      (r) => r.userId?.toString() !== userId.toString(),
     );
     await message.save();
 
-    const payload = {
-      messageId: message._id,
-      conversationId: message.conversationId,
-      reactions: message.reactions,
-    };
-
-    io.to(`conversation:${message.conversationId}`).emit("reactionUpdated", payload);
-    conversation.participants.forEach((pId) => {
-      io.to(`user:${pId.toString()}`).emit("reactionUpdated", payload);
-    });
+    emitReactionUpdated(conversation, message);
 
     return res.status(200).json({
       success: true,
@@ -430,6 +497,8 @@ export const removeReaction = async (req, res) => {
     });
   } catch (err) {
     console.error("removeReaction error:", err);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };

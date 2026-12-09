@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
 import { addGroup, setSelectedUser } from "../redux/userSlice";
 import { getUserAvatar, getDefaultAvatar } from "../utils/avatar.js";
+import { API_URL } from "../utils/api";
 
 const GroupCreationModal = ({ isOpen, onClose }) => {
   const [groupName, setGroupName] = useState("");
@@ -17,15 +18,14 @@ const GroupCreationModal = ({ isOpen, onClose }) => {
   if (!isOpen) return null;
 
   const handleMemberToggle = (id) => {
-    if (selectedMemberIds.includes(id)) {
-      setSelectedMemberIds(selectedMemberIds.filter((mId) => mId !== id));
-    } else {
-      setSelectedMemberIds([...selectedMemberIds, id]);
-    }
+    setSelectedMemberIds((prev) =>
+      prev.includes(id) ? prev.filter((mId) => mId !== id) : [...prev, id],
+    );
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     if (!groupName.trim()) {
       return toast.error("Group name is required");
     }
@@ -35,15 +35,14 @@ const GroupCreationModal = ({ isOpen, onClose }) => {
 
     setLoading(true);
     try {
-      const apiUrl = process.env.REACT_APP_API_URL || "http://localhost:8080";
       const res = await axios.post(
-        `${apiUrl}/api/v1/group`,
+        `${API_URL}/api/v1/group`,
         {
           groupName: groupName.trim(),
           groupDescription: groupDescription.trim(),
           members: selectedMemberIds,
         },
-        { withCredentials: true }
+        { withCredentials: true },
       );
 
       if (res.data?.success) {
@@ -66,7 +65,9 @@ const GroupCreationModal = ({ isOpen, onClose }) => {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
       <div className="bg-zinc-900 border border-zinc-700 w-full max-w-md rounded-2xl shadow-2xl p-6 text-white animate-fade-in">
         <div className="flex justify-between items-center mb-4">
-          <h2 className="text-xl font-bold text-purple-400">Create New Group</h2>
+          <h2 className="text-xl font-bold text-purple-400">
+            Create New Group
+          </h2>
           <button
             onClick={onClose}
             className="text-zinc-400 hover:text-white font-bold text-lg"
@@ -167,4 +168,3 @@ const GroupCreationModal = ({ isOpen, onClose }) => {
 };
 
 export default GroupCreationModal;
-

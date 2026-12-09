@@ -3,8 +3,17 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import helmet from "helmet";
 
-import { env, corsOriginHandler } from "./config/env.js";
-import connectDB, { isDatabaseConnected, getDatabaseState } from "./config/database.js";
+import { env, corsOriginHandler, getCookieOptions } from "./config/env.js";
+import connectDB, {
+  isDatabaseConnected,
+  getDatabaseState,
+} from "./config/database.js";
+import {
+  ensureCsrfCookie,
+  csrfProtection,
+  generateCsrfToken,
+  verifyCsrfTokenSignature,
+} from "./middleware/csrf.js";
 import userRoute from "./routes/userRoute.js";
 import messageRoute from "./routes/messageRoute.js";
 import groupRoute from "./routes/groupRoute.js";
@@ -14,30 +23,36 @@ import { apiLimiter } from "./middleware/rateLimiter.js";
 // Trust reverse proxy headers (required for Render, Vercel, etc. and rate limiting)
 app.set("trust proxy", 1);
 
-// Security headers
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: "cross-origin" },
-  })
+  }),
 );
 
-app.use(express.urlencoded({ extended: true, limit: "10mb" }));
-app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 
 const corsOptions = {
   origin: corsOriginHandler,
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization",
+    "X-Requested-With",
+    "X-CSRF-Token",
+    "x-csrf-token",
+    "X-XSRF-TOKEN",
+    "x-xsrf-token",
+  ],
+  exposedHeaders: ["Set-Cookie"],
 };
 
 app.use(cors(corsOptions));
-
-// Apply general API rate limiter
+app.use(ensureCsrfCookie);
 app.use("/api", apiLimiter);
 
-// Health check endpoint
 app.get("/api/health", (req, res) => {
   const dbReady = isDatabaseConnected();
   res.status(200).json({
@@ -46,6 +61,18 @@ app.get("/api/health", (req, res) => {
     dbState: getDatabaseState(),
     timestamp: new Date().toISOString(),
   });
+});
+
+app.get("/api/v1/csrf-token", (req, res) => {
+  const jwtToken = req.cookies?.token || null;
+  const existing = req.cookies?.vortex_csrf_token;
+  const token =
+    existing && verifyCsrfTokenSignature(existing, jwtToken)
+      ? existing
+      : generateCsrfToken(jwtToken);
+
+  res.cookie("vortex_csrf_token", token, getCookieOptions({ httpOnly: false }));
+  res.status(200).json({ success: true, csrfToken: token });
 });
 
 // Fail fast with 503 if database is disconnected instead of hanging on Mongoose buffering
@@ -60,12 +87,12 @@ app.use("/api/v1", (req, res, next) => {
   next();
 });
 
-// Routes
+app.use("/api/v1", csrfProtection);
+
 app.use("/api/v1/user", userRoute);
 app.use("/api/v1/message", messageRoute);
 app.use("/api/v1/group", groupRoute);
 
-// Centralized 404 handler for unknown routes
 app.use((req, res) => {
   res.status(404).json({
     success: false,
@@ -73,23 +100,24 @@ app.use((req, res) => {
   });
 });
 
-// Centralized error handling middleware
 app.use((err, req, res, next) => {
   if (err.name === "MulterError") {
     const message =
       err.code === "LIMIT_FILE_SIZE"
-        ? "File is too large. Maximum allowed size is 8MB."
+        ? "File is too large. Maximum allowed size is 5MB."
         : err.message;
     return res.status(400).json({ success: false, message });
   }
 
   if (
     typeof err.message === "string" &&
-    (err.message.startsWith("Multipart:") || err.message === "Unexpected end of form")
+    (err.message.startsWith("Multipart:") ||
+      err.message === "Unexpected end of form")
   ) {
     return res.status(400).json({
       success: false,
-      message: "Invalid multipart upload request. Please reselect the image and try again.",
+      message:
+        "Invalid multipart upload request. Please reselect the image and try again.",
     });
   }
 
@@ -118,9 +146,13 @@ app.use((err, req, res, next) => {
   if (statusCode >= 500) {
     console.error("Unhandled Application Error:", err);
   }
+  const responseMessage =
+    statusCode >= 500 && env.isProduction
+      ? "Internal server error"
+      : err.message || "Internal server error";
   res.status(statusCode).json({
     success: false,
-    message: err.message || "Internal server error",
+    message: responseMessage,
   });
 });
 
@@ -135,7 +167,7 @@ const startServer = async () => {
     console.warn(
       `⚠️ Starting server in degraded mode; retrying database connection every ${
         DB_RETRY_INTERVAL_MS / 1000
-      }s...`
+      }s...`,
     );
     const retryTimer = setInterval(async () => {
       if (isDatabaseConnected()) {

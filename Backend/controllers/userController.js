@@ -1,8 +1,22 @@
 import User from "../models/userModel.js";
+import Conversation from "../models/conversationModel.js";
+import Message from "../models/messageModel.js";
+import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { env } from "../config/env.js";
-import { uploadToCloudinary, deleteFromCloudinary } from "../config/cloudinary.js";
+import { env, getCookieOptions, getClearCookieOptions } from "../config/env.js";
+import {
+  uploadToCloudinary,
+  deleteFromCloudinary,
+} from "../config/cloudinary.js";
+import {
+  generateCsrfToken,
+  verifyCsrfTokenSignature,
+} from "../middleware/csrf.js";
+import {
+  getDefaultPhotoForGender,
+  sanitizeUserForViewer,
+} from "../utils/sanitizeUser.js";
 
 export const register = async (req, res) => {
   try {
@@ -33,16 +47,15 @@ export const register = async (req, res) => {
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    const maleProfilePhoto = `https://tinyurl.com/mr473d5w`;
-    const femaleProfilePhoto = `https://tinyurl.com/3xcr7zdf`;
-    const defaultPhoto = gender === "female" ? femaleProfilePhoto : maleProfilePhoto;
+    const defaultPhoto = getDefaultPhotoForGender(gender);
 
     const newUser = await User.create({
       fullName: fullName.trim(),
       userName: normalizedUserName,
       password: hashedPassword,
       profilePhoto: defaultPhoto,
-      profilePhotoVisibility: "PRIVATE",
+      profilePhotoVisibility: "PUBLIC",
+      profileVisibility: "PUBLIC",
       gender,
     });
 
@@ -59,7 +72,9 @@ export const register = async (req, res) => {
       });
     }
     console.error("Register error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -95,27 +110,32 @@ export const login = async (req, res) => {
       expiresIn: "1d",
     });
 
-    return res
-      .status(200)
-      .cookie("token", token, {
-        maxAge: 24 * 60 * 60 * 1000,
-        httpOnly: true,
-        sameSite: env.isProduction ? "none" : "lax",
-        secure: env.isProduction,
-      })
-      .json({
-        success: true,
-        token,
-        _id: user._id,
-        userName: user.userName,
-        fullName: user.fullName,
-        gender: user.gender,
-        profilePhoto: user.profilePhoto,
-        profilePhotoVisibility: user.profilePhotoVisibility,
-      });
+    // Always rotate CSRF token on authentication and bind it to the new JWT session
+    const csrfToken = generateCsrfToken(token);
+
+    res.cookie("token", token, getCookieOptions({ httpOnly: true }));
+    res.cookie(
+      "vortex_csrf_token",
+      csrfToken,
+      getCookieOptions({ httpOnly: false }),
+    );
+
+    return res.status(200).json({
+      success: true,
+      csrfToken,
+      _id: user._id,
+      userName: user.userName,
+      fullName: user.fullName,
+      gender: user.gender,
+      profilePhoto: user.profilePhoto,
+      profilePhotoVisibility: user.profilePhotoVisibility || "PUBLIC",
+      profileVisibility: user.profileVisibility || "PUBLIC",
+    });
   } catch (error) {
     console.error("Login error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -123,74 +143,188 @@ export const logout = (req, res) => {
   try {
     return res
       .status(200)
-      .cookie("token", "", {
-        maxAge: 0,
-        httpOnly: true,
-        sameSite: env.isProduction ? "none" : "lax",
-        secure: env.isProduction,
-      })
+      .clearCookie("token", getClearCookieOptions({ httpOnly: true }))
+      .clearCookie(
+        "vortex_csrf_token",
+        getClearCookieOptions({ httpOnly: false }),
+      )
       .json({
         success: true,
         message: "User logged out successfully!",
       });
   } catch (error) {
     console.error("Logout error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
 const PUBLIC_USER_PROJECTION =
-  "_id fullName userName gender profilePhoto profilePhotoVisibility createdAt updatedAt";
+  "_id fullName userName gender profilePhoto profilePhotoVisibility profileVisibility createdAt updatedAt";
 
-const sanitizeUserForOtherViewer = (u) => {
-  const showPhoto = u.profilePhotoVisibility === "PUBLIC";
-  const defaultPhoto =
-    u.gender === "female"
-      ? "https://tinyurl.com/3xcr7zdf"
-      : "https://tinyurl.com/mr473d5w";
-  return {
-    ...u,
-    profilePhoto: showPhoto && u.profilePhoto ? u.profilePhoto : defaultPhoto,
-  };
-};
+const sanitizeUserForOtherViewer = (u) => sanitizeUserForViewer(u, null);
+
+const formatAvatarResponse = (user, message) => ({
+  success: true,
+  message,
+  profilePhoto: user.profilePhoto,
+  profilePhotoVisibility: user.profilePhotoVisibility,
+  profileVisibility: user.profileVisibility,
+  user: {
+    _id: user._id,
+    userName: user.userName,
+    fullName: user.fullName,
+    profilePhoto: user.profilePhoto,
+    profilePhotoVisibility: user.profilePhotoVisibility,
+    profileVisibility: user.profileVisibility,
+  },
+});
 
 export const getOtherUsers = async (req, res) => {
   try {
     const loggedInUserId = req.id;
     const { page, limit, search } = req.validatedQuery || req.query;
 
-    const query = { _id: { $ne: loggedInUserId } };
+    const [directConversations, userGroups] = await Promise.all([
+      Conversation.find({
+        type: "DIRECT",
+        participants: loggedInUserId,
+        lastMessage: { $exists: true, $ne: null },
+      })
+        .populate({
+          path: "lastMessage",
+          select: "message createdAt senderId",
+        })
+        .select("participants updatedAt lastMessage")
+        .lean(),
+      Conversation.find({
+        type: "GROUP",
+        participants: loggedInUserId,
+      })
+        .select("participants")
+        .lean(),
+    ]);
+
+    const conversationMap = new Map();
+    const interactedUserIds = new Set();
+
+    for (const conv of directConversations) {
+      const partner = conv.participants?.find(
+        (p) => p.toString() !== loggedInUserId.toString(),
+      );
+      if (partner) {
+        const partnerId = partner.toString();
+        interactedUserIds.add(partnerId);
+        const lastMsgTime = conv.lastMessage?.createdAt || conv.updatedAt;
+        conversationMap.set(partnerId, {
+          lastMessageTime: lastMsgTime
+            ? new Date(lastMsgTime).toISOString()
+            : null,
+          lastMessage: conv.lastMessage?.message || "",
+        });
+      }
+    }
+
+    for (const g of userGroups) {
+      for (const p of g.participants || []) {
+        if (p.toString() !== loggedInUserId.toString()) {
+          interactedUserIds.add(p.toString());
+        }
+      }
+    }
+
+    // Users remain visible if interacted with in DM/group or if profileVisibility is PUBLIC
+    const visibilityFilter = {
+      $or: [
+        { _id: { $in: Array.from(interactedUserIds) } },
+        { profileVisibility: "PUBLIC" },
+        { profileVisibility: { $exists: false } },
+      ],
+    };
+
+    let query = {
+      _id: { $ne: loggedInUserId },
+      ...visibilityFilter,
+    };
 
     if (search && search.trim()) {
       const escapedSearch = search
         .trim()
         .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const searchRegex = new RegExp(escapedSearch, "i");
-      query.$or = [{ fullName: searchRegex }, { userName: searchRegex }];
+      query = {
+        _id: { $ne: loggedInUserId },
+        $and: [
+          visibilityFilter,
+          { $or: [{ fullName: searchRegex }, { userName: searchRegex }] },
+        ],
+      };
     }
+
+    const [unreadAgg, rawUsers] = await Promise.all([
+      Message.aggregate([
+        {
+          $match: {
+            receiverId: new mongoose.Types.ObjectId(loggedInUserId),
+            status: { $ne: "READ" },
+          },
+        },
+        {
+          $group: {
+            _id: "$senderId",
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      User.find(query).select(PUBLIC_USER_PROJECTION).lean(),
+    ]);
+
+    const unreadMap = new Map();
+    for (const item of unreadAgg) {
+      if (item._id) {
+        unreadMap.set(item._id.toString(), item.count);
+      }
+    }
+
+    const decoratedUsers = rawUsers.map((user) => {
+      const chatInfo = conversationMap.get(user._id.toString());
+      return {
+        ...user,
+        lastMessageTime: chatInfo?.lastMessageTime || null,
+        lastMessage: chatInfo?.lastMessage || "",
+        unreadCount: unreadMap.get(user._id.toString()) || 0,
+      };
+    });
+
+    decoratedUsers.sort((a, b) => {
+      const timeA = a.lastMessageTime
+        ? new Date(a.lastMessageTime).getTime()
+        : 0;
+      const timeB = b.lastMessageTime
+        ? new Date(b.lastMessageTime).getTime()
+        : 0;
+
+      if (timeA !== timeB) {
+        return timeB - timeA;
+      }
+      return a.fullName.localeCompare(b.fullName);
+    });
 
     if (page || limit) {
       const pageNum = Math.max(1, parseInt(page, 10) || 1);
       const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
       const skip = (pageNum - 1) * limitNum;
-
-      const users = await User.find(query)
-        .select(PUBLIC_USER_PROJECTION)
-        .skip(skip)
-        .limit(limitNum)
-        .lean();
-
-      return res.status(200).json(users.map(sanitizeUserForOtherViewer));
+      const paginated = decoratedUsers.slice(skip, skip + limitNum);
+      return res.status(200).json(paginated.map(sanitizeUserForOtherViewer));
     }
 
-    const otherUsers = await User.find(query)
-      .select(PUBLIC_USER_PROJECTION)
-      .lean();
-
-    return res.status(200).json(otherUsers.map(sanitizeUserForOtherViewer));
+    return res.status(200).json(decoratedUsers.map(sanitizeUserForOtherViewer));
   } catch (error) {
     console.error("getOtherUsers error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -198,30 +332,39 @@ export const getProfile = async (req, res) => {
   try {
     const loggedInUserId = req.id;
     const currentUser = await User.findById(loggedInUserId).select(
-      "-password -profilePhotoPublicId"
+      "-password -profilePhotoPublicId",
     );
 
     if (!currentUser) {
-      return res.status(404).json({ success: false, message: "User not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
     }
 
-    const token =
-      req.token ||
-      jwt.sign({ userId: currentUser._id }, env.JWT_SECRET_KEY, {
-        expiresIn: "1d",
-      });
+    const sessionJwt = req.cookies?.token || req.token;
+    let csrfToken = req.cookies?.vortex_csrf_token;
+    if (!csrfToken || !verifyCsrfTokenSignature(csrfToken, sessionJwt)) {
+      csrfToken = generateCsrfToken(sessionJwt);
+      res.cookie(
+        "vortex_csrf_token",
+        csrfToken,
+        getCookieOptions({ httpOnly: false }),
+      );
+    }
 
     return res.status(200).json({
       ...currentUser.toObject(),
-      token,
+      csrfToken,
     });
   } catch (error) {
     console.error("getProfile error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
 
-export const updatePhotoVisibility = async (req, res) => {
+export const updateProfileVisibility = async (req, res) => {
   try {
     const loggedInUserId = req.id;
     const { visibility } = req.body;
@@ -235,24 +378,35 @@ export const updatePhotoVisibility = async (req, res) => {
 
     const user = await User.findByIdAndUpdate(
       loggedInUserId,
-      { profilePhotoVisibility: visibility },
-      { returnDocument: "after" }
+      {
+        profileVisibility: visibility,
+        profilePhotoVisibility: visibility,
+      },
+      { returnDocument: "after" },
     ).select("-password -profilePhotoPublicId");
 
     if (!user) {
-      return res.status(404).json({ success: false, message: "User not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
     }
 
     return res.status(200).json({
       success: true,
-      message: `Profile photo visibility updated to ${visibility}`,
+      message: `Profile visibility updated to ${visibility.toLowerCase()}`,
       user,
+      profileVisibility: user.profileVisibility,
+      profilePhotoVisibility: user.profilePhotoVisibility,
     });
   } catch (error) {
-    console.error("updatePhotoVisibility error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    console.error("updateProfileVisibility error:", error);
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };
+
+export const updatePhotoVisibility = updateProfileVisibility;
 
 export const uploadProfilePhoto = async (req, res) => {
   try {
@@ -267,11 +421,17 @@ export const uploadProfilePhoto = async (req, res) => {
 
     const user = await User.findById(loggedInUserId);
     if (!user) {
-      return res.status(404).json({ success: false, message: "User not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
     }
 
     const previousPublicId = user.profilePhotoPublicId;
-    const uploadResult = await uploadToCloudinary(req.file.buffer, "vortex/avatars");
+    const uploadResult = await uploadToCloudinary(
+      req.file.buffer,
+      "vortex/avatars",
+      req.file.verifiedMimeType,
+    );
 
     user.profilePhoto = uploadResult.secure_url;
     user.profilePhotoPublicId = uploadResult.public_id;
@@ -281,27 +441,21 @@ export const uploadProfilePhoto = async (req, res) => {
       await deleteFromCloudinary(previousPublicId);
     }
 
-    return res.status(200).json({
-      success: true,
-      message: "Profile photo uploaded successfully",
-      profilePhoto: user.profilePhoto,
-      profilePhotoVisibility: user.profilePhotoVisibility,
-      user: {
-        _id: user._id,
-        userName: user.userName,
-        fullName: user.fullName,
-        profilePhoto: user.profilePhoto,
-        profilePhotoVisibility: user.profilePhotoVisibility,
-      },
-    });
+    return res
+      .status(200)
+      .json(formatAvatarResponse(user, "Profile photo uploaded successfully"));
   } catch (error) {
     console.error("uploadProfilePhoto error:", error);
     const statusCode =
       error.statusCode ||
       (error.http_code >= 400 && error.http_code < 500 ? error.http_code : 500);
+    const message =
+      statusCode >= 500 && env.isProduction
+        ? "Internal server error"
+        : error.message || "Failed to upload profile photo";
     return res.status(statusCode).json({
       success: false,
-      message: error.message || "Failed to upload profile photo",
+      message,
     });
   }
 };
@@ -312,7 +466,9 @@ export const deleteProfilePhoto = async (req, res) => {
     const user = await User.findById(loggedInUserId);
 
     if (!user) {
-      return res.status(404).json({ success: false, message: "User not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
     }
 
     if (user.profilePhotoPublicId) {
@@ -320,26 +476,18 @@ export const deleteProfilePhoto = async (req, res) => {
       user.profilePhotoPublicId = "";
     }
 
-    const malePhoto = `https://tinyurl.com/mr473d5w`;
-    const femalePhoto = `https://tinyurl.com/3xcr7zdf`;
-    user.profilePhoto = user.gender === "female" ? femalePhoto : malePhoto;
+    user.profilePhoto = getDefaultPhotoForGender(user.gender);
     await user.save();
 
-    return res.status(200).json({
-      success: true,
-      message: "Profile photo reset to default avatar",
-      profilePhoto: user.profilePhoto,
-      profilePhotoVisibility: user.profilePhotoVisibility,
-      user: {
-        _id: user._id,
-        userName: user.userName,
-        fullName: user.fullName,
-        profilePhoto: user.profilePhoto,
-        profilePhotoVisibility: user.profilePhotoVisibility,
-      },
-    });
+    return res
+      .status(200)
+      .json(
+        formatAvatarResponse(user, "Profile photo reset to default avatar"),
+      );
   } catch (error) {
     console.error("deleteProfilePhoto error:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
   }
 };

@@ -1,5 +1,5 @@
-import {combineReducers, configureStore} from "@reduxjs/toolkit";
-import  userReducer  from "./userSlice.js";
+import { combineReducers, configureStore } from "@reduxjs/toolkit";
+import userReducer from "./userSlice.js";
 import messageReducer from "./messageSlice.js";
 
 import {
@@ -10,23 +10,32 @@ import {
   PERSIST,
   PURGE,
   REGISTER,
-} from 'redux-persist';
-import storage from 'redux-persist/lib/storage';
+} from "redux-persist";
+import storage from "redux-persist/lib/storage";
 
-const persistConfig = {
-  key: 'root',
-  version: 2,
+// Carefully scoped persistence: ONLY persist non-sensitive user identity
+// Never persist transient messages, online status, or typing indicators
+const userPersistConfig = {
+  key: "user",
+  version: 3,
   storage,
-}
+  whitelist: ["authUser"],
+  migrate: (state) => {
+    if (state?.authUser?.token) {
+      delete state.authUser.token;
+    }
+    return Promise.resolve(state);
+  },
+};
+
 const rootReducer = combineReducers({
-        user: userReducer,
-        message:messageReducer,
-    })
-const persistedReducer = persistReducer(persistConfig, rootReducer)
+  user: persistReducer(userPersistConfig, userReducer),
+  message: messageReducer, // Pure in-memory state: Never persisted to disk
+});
 
 const store = configureStore({
-    reducer: persistedReducer,
-    middleware: (getDefaultMiddleware) =>
+  reducer: rootReducer,
+  middleware: (getDefaultMiddleware) =>
     getDefaultMiddleware({
       serializableCheck: {
         ignoredActions: [FLUSH, REHYDRATE, PAUSE, PERSIST, PURGE, REGISTER],

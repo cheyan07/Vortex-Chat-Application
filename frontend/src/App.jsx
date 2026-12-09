@@ -1,11 +1,14 @@
 import React from "react";
-import "./App.css";
 import Signup from "./components/Signup.jsx";
 import Login from "./components/Login.jsx";
 import HomePage from "./components/Homepage.jsx";
 import ErrorPage from "./components/ErrorPage.jsx";
 import useGetUser from "./hooks/useGetUser.jsx";
-import { createBrowserRouter, RouterProvider, Navigate } from "react-router-dom";
+import {
+  createBrowserRouter,
+  RouterProvider,
+  Navigate,
+} from "react-router-dom";
 import { useSelector } from "react-redux";
 
 const ProtectedRoute = ({ children }) => {

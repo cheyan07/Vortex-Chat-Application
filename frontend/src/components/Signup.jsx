@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { Link ,useNavigate} from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 import toast from "react-hot-toast";
+import { API_URL } from "../utils/api";
 
 const Signup = () => {
   const [user, setUser] = useState({
@@ -21,7 +22,13 @@ const Signup = () => {
 
   const onSubmitHandler = async (e) => {
     e.preventDefault();
-    if (!user.fullName.trim() || !user.userName.trim() || !user.password || !user.gender) {
+    if (loading) return;
+    if (
+      !user.fullName.trim() ||
+      !user.userName.trim() ||
+      !user.password ||
+      !user.gender
+    ) {
       return toast.error("All fields are required");
     }
     if (user.password !== user.confirmPassword) {
@@ -30,17 +37,12 @@ const Signup = () => {
 
     setLoading(true);
     try {
-      const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:8080';
-      const res = await axios.post(
-        `${apiUrl}/api/v1/user/register`,
-        user,
-        {
-          headers: {
-            "Content-Type": "application/json",
-          },
-          withCredentials: true,
+      const res = await axios.post(`${API_URL}/api/v1/user/register`, user, {
+        headers: {
+          "Content-Type": "application/json",
         },
-      );
+        withCredentials: true,
+      });
       if (res.data?.success) {
         setUser({
           fullName: "",
@@ -62,7 +64,9 @@ const Signup = () => {
   return (
     <div className="w-full max-w-md sm:min-w-96 mx-auto my-auto">
       <div className="w-full p-6 rounded-lg shadow-md bg-gray-400 bg-clip-padding backdrop-filter backdrop-blur-md bg-opacity-10 border border-gray-100">
-        <h1 className="text-3xl font-bold text-center mb-6 text-white">Signup</h1>
+        <h1 className="text-3xl font-bold text-center mb-6 text-white">
+          Signup
+        </h1>
         <form onSubmit={onSubmitHandler} action="">
           <div className="mb-4">
             <label className="Label block mb-4">
@@ -98,7 +102,9 @@ const Signup = () => {
 
           <div className="mb-4">
             <label className="Label block mb-4">
-              <span className="text-base label-text font-bold text-zinc-100">Password: </span>
+              <span className="text-base label-text font-bold text-zinc-100">
+                Password:{" "}
+              </span>
             </label>
             <input
               value={user.password}
@@ -158,7 +164,11 @@ const Signup = () => {
           </p>
 
           <div>
-            <button type="submit" disabled={loading} className="btn btn-block btn-info">
+            <button
+              type="submit"
+              disabled={loading}
+              className="btn btn-block btn-info"
+            >
               {loading ? "Creating account..." : "Signup"}
             </button>
           </div>

@@ -1,13 +1,18 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import io from "socket.io-client";
+import { API_URL } from "../utils/api";
 import {
   setOnlineUsers,
   addGroup,
   updateGroupInState,
   removeGroupFromState,
+  clearUnreadCount,
+  clearGroupUnreadCount,
   setUserTyping,
   setUserStoppedTyping,
+  clearTypingUsers,
+  incrementSyncVersion,
 } from "../redux/userSlice";
 import {
   updateMessageDelivery,
@@ -25,23 +30,12 @@ export const SocketProvider = ({ children }) => {
   const dispatch = useDispatch();
 
   const authUserId = authUser?._id;
-  const authToken = authUser?.token || localStorage.getItem("vortex_token");
 
   useEffect(() => {
     if (authUserId) {
-      const apiUrl = process.env.REACT_APP_API_URL || "http://localhost:8080";
-      const token = authToken || localStorage.getItem("vortex_token");
-
-      const newSocket = io(apiUrl, {
+      // Socket.IO authenticates strictly via the authenticated HTTP-only cookie
+      const newSocket = io(API_URL, {
         withCredentials: true,
-        auth: {
-          token,
-        },
-        extraHeaders: token
-          ? {
-              Authorization: `Bearer ${token}`,
-            }
-          : {},
         transports: ["websocket", "polling"],
         reconnection: true,
         reconnectionAttempts: Infinity,
@@ -49,10 +43,19 @@ export const SocketProvider = ({ children }) => {
         reconnectionDelayMax: 5000,
       });
 
-      newSocket.on("connect", () => {
-        // Request fresh online users list immediately upon connect
+      const handleConnect = () => {
+        dispatch(clearTypingUsers());
         newSocket.emit("getOnlineUsers");
-      });
+        dispatch(incrementSyncVersion());
+      };
+
+      const handleDisconnect = () => {
+        dispatch(clearTypingUsers());
+      };
+
+      // Socket.IO v4 fires "connect" on both initial connect and automatic reconnect
+      newSocket.on("connect", handleConnect);
+      newSocket.on("disconnect", handleDisconnect);
 
       newSocket.on("connect_error", (err) => {
         console.warn("Socket connection error:", err.message);
@@ -72,6 +75,21 @@ export const SocketProvider = ({ children }) => {
       newSocket.on("messagesRead", ({ messageIds }) => {
         dispatch(updateMessageRead({ messageIds }));
       });
+
+      newSocket.on(
+        "conversationRead",
+        ({ conversationId, targetId, conversationType, readBy }) => {
+          if (readBy && readBy.toString() === authUserId.toString()) {
+            if (conversationType === "GROUP" && conversationId) {
+              dispatch(clearGroupUnreadCount({ groupId: conversationId }));
+            } else if (targetId) {
+              dispatch(clearUnreadCount({ userId: targetId }));
+            } else if (conversationId) {
+              dispatch(clearGroupUnreadCount({ groupId: conversationId }));
+            }
+          }
+        },
+      );
 
       newSocket.on("reactionUpdated", ({ messageId, reactions }) => {
         dispatch(updateReactions({ messageId, reactions }));
@@ -97,8 +115,15 @@ export const SocketProvider = ({ children }) => {
         dispatch(updateGroupInState(group));
       });
 
-      newSocket.on("groupMemberRemoved", ({ group }) => {
-        dispatch(updateGroupInState(group));
+      newSocket.on("groupMemberRemoved", ({ group, removedUserId }) => {
+        if (
+          removedUserId &&
+          removedUserId.toString() === authUserId.toString()
+        ) {
+          dispatch(removeGroupFromState(group?._id));
+        } else {
+          dispatch(updateGroupInState(group));
+        }
       });
 
       newSocket.on("groupRoleUpdated", ({ group }) => {
@@ -112,6 +137,7 @@ export const SocketProvider = ({ children }) => {
       setSocket(newSocket);
 
       return () => {
+        newSocket.removeAllListeners();
         newSocket.close();
         setSocket(null);
       };
@@ -123,12 +149,11 @@ export const SocketProvider = ({ children }) => {
         return null;
       });
       dispatch(setOnlineUsers([]));
+      dispatch(clearTypingUsers());
     }
-  }, [authUserId, authToken, dispatch]);
+  }, [authUserId, dispatch]);
 
   return (
-    <SocketContext.Provider value={socket}>
-      {children}
-    </SocketContext.Provider>
+    <SocketContext.Provider value={socket}>{children}</SocketContext.Provider>
   );
 };

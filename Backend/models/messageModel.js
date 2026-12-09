@@ -16,7 +16,7 @@ const reactionSchema = new mongoose.Schema(
       default: Date.now,
     },
   },
-  { _id: false }
+  { _id: false },
 );
 
 const messageSchema = new mongoose.Schema(
@@ -66,7 +66,7 @@ const messageSchema = new mongoose.Schema(
             default: Date.now,
           },
         },
-        { _id: false }
+        { _id: false },
       ),
     ],
     readMetadata: [
@@ -81,7 +81,7 @@ const messageSchema = new mongoose.Schema(
             default: Date.now,
           },
         },
-        { _id: false }
+        { _id: false },
       ),
     ],
     reactions: [reactionSchema],
@@ -89,18 +89,21 @@ const messageSchema = new mongoose.Schema(
       type: String,
     },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
-messageSchema.index({ conversationId: 1, createdAt: -1 });
+messageSchema.index({ conversationId: 1, createdAt: -1, _id: -1 });
+messageSchema.index({ conversationId: 1, senderId: 1 });
+messageSchema.index({ receiverId: 1, status: 1 });
 messageSchema.index({ senderId: 1, createdAt: -1 });
 messageSchema.index(
   { senderId: 1, idempotencyKey: 1 },
   {
     unique: true,
     partialFilterExpression: { idempotencyKey: { $type: "string" } },
-  }
+  },
 );
 
-const Message = mongoose.models.Message || mongoose.model("Message", messageSchema);
+const Message =
+  mongoose.models.Message || mongoose.model("Message", messageSchema);
 export default Message;

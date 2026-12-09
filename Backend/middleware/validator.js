@@ -25,7 +25,7 @@ export const registerSchema = z
       .max(30, "Username cannot exceed 30 characters")
       .regex(
         /^[a-zA-Z0-9_]+$/,
-        "Username can only contain alphanumeric characters and underscores"
+        "Username can only contain alphanumeric characters and underscores",
       ),
     password: z
       .string(requiredString("Password"))
@@ -46,9 +46,7 @@ export const loginSchema = z.object({
     .string(requiredString("Username"))
     .trim()
     .min(1, "Username is required"),
-  password: z
-    .string(requiredString("Password"))
-    .min(1, "Password is required"),
+  password: z.string(requiredString("Password")).min(1, "Password is required"),
 });
 
 export const sendMessageSchema = z.object({
@@ -68,6 +66,11 @@ export const reactionSchema = z.object({
     .max(10, "Invalid emoji length"),
 });
 
+const safeHttpUrlSchema = z
+  .string()
+  .url("Must be a valid URL")
+  .refine((val) => /^https?:\/\//i.test(val), "URL must use HTTP or HTTPS");
+
 export const createGroupSchema = z.object({
   groupName: z
     .string(requiredString("Group name"))
@@ -76,20 +79,24 @@ export const createGroupSchema = z.object({
     .max(60, "Group name cannot exceed 60 characters"),
   groupDescription: z.string().trim().max(300).optional().default(""),
   members: z
-    .array(objectIdSchema, { error: "Members must be an array of valid user IDs" })
+    .array(objectIdSchema, {
+      error: "Members must be an array of valid user IDs",
+    })
     .min(1, "Group must have at least one additional member"),
-  groupPhoto: z.union([z.string().url(), z.literal("")]).optional(),
+  groupPhoto: z.union([safeHttpUrlSchema, z.literal("")]).optional(),
 });
 
 export const updateGroupSchema = z.object({
   groupName: z.string().trim().min(2).max(60).optional(),
   groupDescription: z.string().trim().max(300).optional(),
-  groupPhoto: z.union([z.string().url(), z.literal("")]).optional(),
+  groupPhoto: z.union([safeHttpUrlSchema, z.literal("")]).optional(),
 });
 
 export const addMembersSchema = z.object({
   members: z
-    .array(objectIdSchema, { error: "Members must be an array of valid user IDs" })
+    .array(objectIdSchema, {
+      error: "Members must be an array of valid user IDs",
+    })
     .min(1, "Members array is required and must not be empty"),
 });
 
@@ -105,28 +112,23 @@ export const updateVisibilitySchema = z.object({
   }),
 });
 
+const optionalPositiveInt = (label) =>
+  z
+    .string()
+    .regex(/^\d+$/, `${label} must be a positive integer`)
+    .transform(Number)
+    .optional();
+
 export const paginationQuerySchema = z.object({
-  page: z
-    .string()
-    .regex(/^\d+$/, "Page must be a positive integer")
-    .transform(Number)
-    .optional(),
-  limit: z
-    .string()
-    .regex(/^\d+$/, "Limit must be a positive integer")
-    .transform(Number)
-    .optional(),
+  page: optionalPositiveInt("Page"),
+  limit: optionalPositiveInt("Limit"),
   cursor: z.string().optional(),
   search: z.string().trim().optional(),
 });
 
 export const messageQuerySchema = z.object({
   cursor: objectIdSchema.optional(),
-  limit: z
-    .string()
-    .regex(/^\d+$/, "Limit must be a positive integer")
-    .transform(Number)
-    .optional(),
+  limit: optionalPositiveInt("Limit"),
 });
 
 /**

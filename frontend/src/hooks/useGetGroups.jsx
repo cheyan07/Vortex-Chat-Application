@@ -2,33 +2,46 @@ import { useEffect } from "react";
 import axios from "axios";
 import { useDispatch, useSelector } from "react-redux";
 import { setGroups } from "../redux/userSlice";
+import { API_URL, isRequestCanceled } from "../utils/api";
 
 const useGetGroups = () => {
   const dispatch = useDispatch();
-  const { authUser } = useSelector((store) => store.user);
+  const { authUser, syncVersion } = useSelector((store) => store.user);
 
   useEffect(() => {
+    if (!authUser?._id) {
+      dispatch(setGroups([]));
+      return;
+    }
+
+    const controller = new AbortController();
+
     const fetchGroups = async () => {
       try {
-        axios.defaults.withCredentials = true;
-        const apiUrl = process.env.REACT_APP_API_URL || "http://localhost:8080";
-        const res = await axios.get(`${apiUrl}/api/v1/group/conversations`);
-        if (res.data?.conversations) {
-          const groupOnly = res.data.conversations.filter((c) => c.type === "GROUP");
+        const res = await axios.get(`${API_URL}/api/v1/group/conversations`, {
+          withCredentials: true,
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted && res.data?.conversations) {
+          const groupOnly = res.data.conversations.filter(
+            (c) => c.type === "GROUP",
+          );
           dispatch(setGroups(groupOnly));
         }
       } catch (error) {
-        console.error("fetchGroups error:", error);
+        if (isRequestCanceled(error, controller.signal)) return;
+        if (error.response?.status !== 401) {
+          console.error("fetchGroups error:", error);
+        }
       }
     };
 
-    if (authUser?._id) {
-      fetchGroups();
-    } else {
-      dispatch(setGroups([]));
-    }
-  }, [authUser?._id, dispatch]);
+    fetchGroups();
+
+    return () => {
+      controller.abort();
+    };
+  }, [authUser?._id, syncVersion, dispatch]);
 };
 
 export default useGetGroups;
-

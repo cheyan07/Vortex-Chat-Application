@@ -2,27 +2,7 @@ import React, { useEffect, useRef } from "react";
 import Message from "./Message.jsx";
 import useGetMessages from "../hooks/useGetMessages.jsx";
 import { useSelector } from "react-redux";
-
-const formatMessageDate = (dateString) => {
-  if (!dateString) return "";
-  const date = new Date(dateString);
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-
-  if (date.toDateString() === today.toDateString()) {
-    return "Today";
-  } else if (date.toDateString() === yesterday.toDateString()) {
-    return "Yesterday";
-  } else {
-    return date.toLocaleDateString(undefined, {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: date.getFullYear() !== today.getFullYear() ? "numeric" : undefined,
-    });
-  }
-};
+import { formatMessageDate } from "../utils/dateTime.js";
 
 const Messages = () => {
   useGetMessages();
@@ -38,7 +18,9 @@ const Messages = () => {
   if (!messages || messages.length === 0) {
     return (
       <div className="px-4 flex-1 flex flex-col justify-center items-center text-zinc-200">
-        <p className="text-sm">No messages yet. Send a message to start the conversation!</p>
+        <p className="text-sm">
+          No messages yet. Send a message to start the conversation!
+        </p>
       </div>
     );
   }

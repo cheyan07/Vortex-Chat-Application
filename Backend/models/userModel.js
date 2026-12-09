@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { sanitizeUserForViewer } from "../utils/sanitizeUser.js";
 
 const userSchema = new mongoose.Schema(
   {
@@ -29,7 +30,12 @@ const userSchema = new mongoose.Schema(
     profilePhotoVisibility: {
       type: String,
       enum: ["PRIVATE", "PUBLIC"],
-      default: "PRIVATE",
+      default: "PUBLIC",
+    },
+    profileVisibility: {
+      type: String,
+      enum: ["PRIVATE", "PUBLIC"],
+      default: "PUBLIC",
     },
     gender: {
       type: String,
@@ -37,30 +43,15 @@ const userSchema = new mongoose.Schema(
       required: true,
     },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 // Helper method to sanitize user profile when returned to other users
 userSchema.methods.toSafeProfile = function (requestingUserId) {
-  const isOwner = requestingUserId && this._id.toString() === requestingUserId.toString();
-  const showPhoto = isOwner || this.profilePhotoVisibility === "PUBLIC";
-
-  const defaultPhoto =
-    this.gender === "female"
-      ? "https://tinyurl.com/3xcr7zdf"
-      : "https://tinyurl.com/mr473d5w";
-
-  return {
-    _id: this._id,
-    fullName: this.fullName,
-    userName: this.userName,
-    gender: this.gender,
-    profilePhoto: showPhoto && this.profilePhoto ? this.profilePhoto : defaultPhoto,
-    profilePhotoVisibility: this.profilePhotoVisibility,
-    createdAt: this.createdAt,
-    updatedAt: this.updatedAt,
-  };
+  return sanitizeUserForViewer(this, requestingUserId);
 };
+
+userSchema.index({ profileVisibility: 1 });
 
 const User = mongoose.models.User || mongoose.model("User", userSchema);
 export default User;

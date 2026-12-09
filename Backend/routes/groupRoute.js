@@ -21,15 +21,12 @@ import {
 
 const router = express.Router();
 
-// List user conversations (both direct and group)
 router.route("/conversations").get(isAuthenticated, getUserConversations);
 
-// Create group
 router
   .route("/")
   .post(isAuthenticated, validate({ body: createGroupSchema }), createGroup);
 
-// Get and update group details
 router
   .route("/:id")
   .get(isAuthenticated, validateObjectIdParam("id"), getGroupDetails)
@@ -37,30 +34,27 @@ router
     isAuthenticated,
     validateObjectIdParam("id"),
     validate({ body: updateGroupSchema }),
-    updateGroup
+    updateGroup,
   );
 
-// Add members
 router
   .route("/:id/members")
   .post(
     isAuthenticated,
     validateObjectIdParam("id"),
     validate({ body: addMembersSchema }),
-    addMembers
+    addMembers,
   );
 
-// Remove member
 router
   .route("/:id/members/:userId")
   .delete(
     isAuthenticated,
     validateObjectIdParam("id"),
     validateObjectIdParam("userId"),
-    removeMember
+    removeMember,
   );
 
-// Update member role
 router
   .route("/:id/members/:userId/role")
   .put(
@@ -68,13 +62,11 @@ router
     validateObjectIdParam("id"),
     validateObjectIdParam("userId"),
     validate({ body: updateMemberRoleSchema }),
-    updateMemberRole
+    updateMemberRole,
   );
 
-// Leave group
 router
   .route("/:id/leave")
   .post(isAuthenticated, validateObjectIdParam("id"), leaveGroup);
 
 export default router;
-

@@ -21,7 +21,7 @@ const participantMetaSchema = new mongoose.Schema(
       default: Date.now,
     },
   },
-  { _id: false }
+  { _id: false },
 );
 
 const conversationSchema = new mongoose.Schema(
@@ -71,14 +71,8 @@ const conversationSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "Message",
     },
-    messages: [
-      {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: "Message",
-      },
-    ],
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 // Helper static to construct deterministic directKey
@@ -88,9 +82,11 @@ conversationSchema.statics.getDirectKey = function (userId1, userId2) {
 };
 
 conversationSchema.index({ participants: 1 });
+conversationSchema.index({ participants: 1, type: 1, updatedAt: -1 });
 conversationSchema.index({ updatedAt: -1 });
 
 const Conversation =
-  mongoose.models.Conversation || mongoose.model("Conversation", conversationSchema);
+  mongoose.models.Conversation ||
+  mongoose.model("Conversation", conversationSchema);
 
 export default Conversation;

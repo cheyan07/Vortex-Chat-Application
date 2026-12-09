@@ -1,18 +1,9 @@
 export const MALE_DEFAULT_AVATAR = "/default_male.jpg";
 export const FEMALE_DEFAULT_AVATAR = "/default_female.jpg";
 
-export const MALE_REMOTE_AVATAR = "https://tinyurl.com/mr473d5w";
-export const FEMALE_REMOTE_AVATAR = "https://tinyurl.com/3xcr7zdf";
-
-/**
- * Returns the appropriate default avatar URL based on gender.
- * Uses the local bundled asset for instant, offline-ready display.
- */
 export const getDefaultAvatar = (userOrGender) => {
   const gender =
-    typeof userOrGender === "string"
-      ? userOrGender
-      : userOrGender?.gender;
+    typeof userOrGender === "string" ? userOrGender : userOrGender?.gender;
 
   if (gender && String(gender).toLowerCase() === "female") {
     return FEMALE_DEFAULT_AVATAR;

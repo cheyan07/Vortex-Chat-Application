@@ -8,15 +8,32 @@ cloudinary.config({
   secure: true,
 });
 
-/**
- * Upload a file buffer to Cloudinary
- */
-export const uploadToCloudinary = (fileBuffer, folder = "vortex/avatars") => {
+const hasCloudinaryConfig = () =>
+  Boolean(
+    env.CLOUDINARY_CLOUD_NAME &&
+    env.CLOUDINARY_API_KEY &&
+    env.CLOUDINARY_API_SECRET,
+  );
+
+export const uploadToCloudinary = (
+  fileBuffer,
+  folder = "vortex/avatars",
+  mimeType = "image/jpeg",
+) => {
   return new Promise((resolve, reject) => {
-    // If credentials are not configured, simulate in dev/test environment
-    if (!env.CLOUDINARY_CLOUD_NAME || !env.CLOUDINARY_API_KEY || !env.CLOUDINARY_API_SECRET) {
-      console.warn("⚠️ Cloudinary credentials not configured; using data URI fallback");
-      const base64Data = `data:image/jpeg;base64,${fileBuffer.toString("base64")}`;
+    if (!hasCloudinaryConfig()) {
+      console.warn(
+        "⚠️ Cloudinary credentials not configured; using data URI fallback",
+      );
+      const safeMime = [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+      ].includes(mimeType)
+        ? mimeType
+        : "image/jpeg";
+      const base64Data = `data:${safeMime};base64,${fileBuffer.toString("base64")}`;
       return resolve({
         secure_url: base64Data,
         public_id: `mock_${Date.now()}`,
@@ -32,7 +49,11 @@ export const uploadToCloudinary = (fileBuffer, folder = "vortex/avatars") => {
     const finishReject = (err) => {
       if (settled) return;
       settled = true;
-      reject(err instanceof Error ? err : new Error(err?.message || "Cloudinary upload failed"));
+      reject(
+        err instanceof Error
+          ? err
+          : new Error(err?.message || "Cloudinary upload failed"),
+      );
     };
 
     const uploadStream = cloudinary.uploader.upload_stream(
@@ -45,12 +66,14 @@ export const uploadToCloudinary = (fileBuffer, folder = "vortex/avatars") => {
       (error, result) => {
         if (error) return finishReject(error);
         if (!result?.secure_url) {
-          return finishReject(new Error("Cloudinary returned an incomplete upload response"));
+          return finishReject(
+            new Error("Cloudinary returned an incomplete upload response"),
+          );
         }
         if (settled) return;
         settled = true;
         resolve(result);
-      }
+      },
     );
 
     uploadStream.on("error", finishReject);
@@ -58,12 +81,10 @@ export const uploadToCloudinary = (fileBuffer, folder = "vortex/avatars") => {
   });
 };
 
-/**
- * Delete a file from Cloudinary by public ID
- */
 export const deleteFromCloudinary = async (publicId) => {
-  if (!publicId || publicId.startsWith("mock_")) return true;
-  if (!env.CLOUDINARY_CLOUD_NAME || !env.CLOUDINARY_API_KEY || !env.CLOUDINARY_API_SECRET) return true;
+  if (!publicId || publicId.startsWith("mock_") || !hasCloudinaryConfig()) {
+    return true;
+  }
 
   try {
     const result = await cloudinary.uploader.destroy(publicId);
@@ -75,4 +96,3 @@ export const deleteFromCloudinary = async (publicId) => {
 };
 
 export default cloudinary;
-
