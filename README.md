@@ -689,7 +689,7 @@ The current architecture uses single-instance, in-memory socket presence and rat
 
 **Chetan Patil**
 
-Computer Engineering Undergraduate | Full-Stack Development | Competitive Programming | System Design
+Computer Engineering Undergraduate | Full-Stack Development
 
 [![GitHub](https://img.shields.io/badge/GitHub-cheyan07-181717?style=for-the-badge&logo=github)](https://github.com/cheyan07)
 
