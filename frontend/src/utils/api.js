@@ -1,6 +1,8 @@
 import axios from "axios";
 
-export const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
+export const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:8080")
+  .trim()
+  .replace(/\/+$/, "");
 
 // Ensure Axios always includes cookies for cross-origin requests
 axios.defaults.withCredentials = true;

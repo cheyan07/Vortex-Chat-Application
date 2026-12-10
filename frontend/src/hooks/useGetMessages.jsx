@@ -3,27 +3,18 @@ import axios from "axios";
 import { useDispatch, useSelector } from "react-redux";
 import {
   startChatSession,
+  setInitialLoading,
   setOlderLoading,
   receiveInitialMessages,
   prependOlderMessages,
   mergeSyncedMessages,
 } from "../redux/messageSlice";
-import { clearUnreadCount, clearGroupUnreadCount } from "../redux/userSlice";
 import { useSocket } from "../context/SocketContext";
 import { API_URL, formatApiError, isRequestCanceled } from "../utils/api";
+import { acknowledgeDeliveryIds, acknowledgeReadIds } from "../utils/receipts";
 import toast from "react-hot-toast";
 
 const toId = (val) => (val?._id || val)?.toString() || "";
-
-const emitReceiptInChunks = (socket, event, extraPayload, ids) => {
-  if (!socket || !socket.connected || !ids || ids.length === 0) return;
-  for (let i = 0; i < ids.length; i += 100) {
-    socket.emit(event, {
-      ...extraPayload,
-      messageIds: ids.slice(i, i + 100),
-    });
-  }
-};
 
 const getUndeliveredIdsForUser = (messages, authUserId) => {
   if (!authUserId || !Array.isArray(messages)) return [];
@@ -56,9 +47,11 @@ const useGetMessages = () => {
     (store) => store.user,
   );
   const {
+    activeConversationId,
     nextCursor,
     hasMore,
-    latestCursor,
+    syncCursor,
+    syncCursorCreatedAt,
     isLoadingOlder,
     isLoadingInitial,
   } = useSelector((store) => store.message);
@@ -67,52 +60,38 @@ const useGetMessages = () => {
 
   const authUserId = authUser?._id?.toString() || null;
   const activeChatIdRef = useRef(null);
+  const activeConversationIdRef = useRef(null);
   const prevChatIdRef = useRef(null);
-  const latestCursorRef = useRef(null);
+  const syncCursorRef = useRef(null);
+  const syncCursorCreatedAtRef = useRef(null);
   const olderAbortRef = useRef(null);
   const loadingOlderLockRef = useRef(false);
 
-  latestCursorRef.current = latestCursor;
+  activeConversationIdRef.current = activeConversationId;
+  syncCursorRef.current = syncCursor;
+  syncCursorCreatedAtRef.current = syncCursorCreatedAt;
 
   const emitVisibleReadAcknowledgements = useCallback(
-    (chatId, isGroup, candidateIds) => {
+    (selectedChatId, isGroup, actualConvId, candidateIds) => {
       if (
-        !chatId ||
+        !selectedChatId ||
         !authUserId ||
         !Array.isArray(candidateIds) ||
-        candidateIds.length === 0 ||
-        (typeof document !== "undefined" &&
-          document.visibilityState !== "visible")
+        candidateIds.length === 0
       ) {
         return;
       }
 
-      const idsToRead = candidateIds.map((id) => id.toString());
-
-      if (socket && socket.connected) {
-        emitReceiptInChunks(
-          socket,
-          "markRead",
-          { conversationId: chatId },
-          idsToRead,
-        );
-      } else {
-        for (let i = 0; i < idsToRead.length; i += 100) {
-          axios
-            .post(
-              `${API_URL}/api/v1/message/read`,
-              { messageIds: idsToRead.slice(i, i + 100) },
-              { withCredentials: true },
-            )
-            .catch(() => {});
-        }
-      }
-
-      if (isGroup) {
-        dispatch(clearGroupUnreadCount({ groupId: chatId }));
-      } else {
-        dispatch(clearUnreadCount({ userId: chatId }));
-      }
+      acknowledgeReadIds({
+        socket,
+        dispatch,
+        authUserId,
+        selectedUserId: selectedChatId,
+        isGroup,
+        // Never send a direct partner User ID as Conversation._id
+        conversationId: actualConvId || (isGroup ? selectedChatId : null),
+        messageIds: candidateIds,
+      });
     },
     [authUserId, dispatch, socket],
   );
@@ -135,6 +114,7 @@ const useGetMessages = () => {
     prevChatIdRef.current = currentChatId;
 
     const controller = new AbortController();
+    let continuationTimer = null;
 
     if (isChatSwitch) {
       olderAbortRef.current?.abort();
@@ -147,27 +127,25 @@ const useGetMessages = () => {
       socket.emit("joinConversation", currentChatId);
     }
 
-    const acknowledgeFetchedBatch = (msgs) => {
+    const acknowledgeFetchedBatch = (msgs, resolvedConvId = null) => {
       const undelivered = getUndeliveredIdsForUser(msgs, authUserId);
       if (undelivered.length > 0) {
-        if (socket && socket.connected) {
-          emitReceiptInChunks(socket, "markDelivered", {}, undelivered);
-        } else {
-          for (let i = 0; i < undelivered.length; i += 100) {
-            axios
-              .post(
-                `${API_URL}/api/v1/message/delivered`,
-                { messageIds: undelivered.slice(i, i + 100) },
-                { withCredentials: true },
-              )
-              .catch(() => {});
-          }
-        }
+        acknowledgeDeliveryIds({ socket, messageIds: undelivered });
       }
 
       const unreadIds = getUnreadIdsForUser(msgs, authUserId);
       if (unreadIds.length > 0) {
-        emitVisibleReadAcknowledgements(currentChatId, isGroup, unreadIds);
+        const realConvId =
+          resolvedConvId ||
+          activeConversationIdRef.current ||
+          msgs[0]?.conversationId ||
+          (isGroup ? currentChatId : null);
+        emitVisibleReadAcknowledgements(
+          currentChatId,
+          isGroup,
+          realConvId,
+          unreadIds,
+        );
       }
     };
 
@@ -187,23 +165,32 @@ const useGetMessages = () => {
 
         const payload = res.data || {};
         const msgs = Array.isArray(payload) ? payload : payload.messages || [];
+        const resolvedConvId =
+          payload.conversationId ||
+          msgs[0]?.conversationId ||
+          (isGroup ? currentChatId : null);
+
         dispatch(
           receiveInitialMessages({
             chatId: currentChatId,
+            conversationId: resolvedConvId,
             messages: msgs,
             hasMore: Boolean(payload.hasMore),
             nextCursor: payload.nextCursor || null,
           }),
         );
-        acknowledgeFetchedBatch(msgs);
+        acknowledgeFetchedBatch(msgs, resolvedConvId);
       } catch (error) {
         if (isRequestCanceled(error, controller.signal)) return;
-        console.error("fetchInitialMessages error:", error);
+        if (activeChatIdRef.current === currentChatId) {
+          dispatch(setInitialLoading(false));
+          toast.error(formatApiError(error, "Failed to load messages"));
+        }
       }
     };
 
-    const syncIncrementalMessages = async () => {
-      let cursor = latestCursorRef.current;
+    const syncIncrementalMessages = async (retryAttempt = 0) => {
+      let cursor = syncCursorRef.current;
       if (!cursor) {
         await fetchInitialMessages();
         return;
@@ -214,7 +201,11 @@ const useGetMessages = () => {
         let moreAvailable = true;
         let batchCount = 0;
 
-        while (moreAvailable && batchCount < MAX_SYNC_BATCHES) {
+        while (
+          moreAvailable &&
+          batchCount < MAX_SYNC_BATCHES &&
+          !controller.signal.aborted
+        ) {
           batchCount += 1;
           const res = await axios.get(
             `${API_URL}/api/v1/message/${currentChatId}?afterCursor=${encodeURIComponent(cursor)}&limit=50`,
@@ -235,33 +226,66 @@ const useGetMessages = () => {
           }
 
           const batchMsgs = payload.messages || [];
+          const resolvedConvId =
+            payload.conversationId ||
+            batchMsgs[0]?.conversationId ||
+            (isGroup ? currentChatId : null);
+
           if (batchMsgs.length > 0) {
+            const batchTail = batchMsgs[batchMsgs.length - 1];
+            const nextAnchor = payload.nextCursor || batchTail._id;
+
             dispatch(
               mergeSyncedMessages({
                 chatId: currentChatId,
+                conversationId: resolvedConvId,
                 messages: batchMsgs,
+                syncedCursor: nextAnchor,
+                syncedCursorCreatedAt: batchTail.createdAt || null,
               }),
             );
-            acknowledgeFetchedBatch(batchMsgs);
-            cursor = payload.nextCursor || batchMsgs[batchMsgs.length - 1]._id;
+            acknowledgeFetchedBatch(batchMsgs, resolvedConvId);
+            cursor = nextAnchor;
+            syncCursorRef.current = nextAnchor;
           }
 
           moreAvailable = Boolean(payload.hasMore && batchMsgs.length > 0);
         }
+
+        // Schedule bounded continuation cleanly if >2,000 messages arrived while offline
+        if (
+          moreAvailable &&
+          !controller.signal.aborted &&
+          activeChatIdRef.current === currentChatId
+        ) {
+          continuationTimer = setTimeout(() => {
+            syncIncrementalMessages(0);
+          }, 50);
+        }
       } catch (error) {
         if (isRequestCanceled(error, controller.signal)) return;
-        console.error("syncIncrementalMessages error:", error);
+        if (retryAttempt < 3 && activeChatIdRef.current === currentChatId) {
+          const delayMs = 1000 * 2 ** retryAttempt;
+          continuationTimer = setTimeout(() => {
+            syncIncrementalMessages(retryAttempt + 1);
+          }, delayMs);
+        } else {
+          console.error("syncIncrementalMessages error:", error);
+        }
       }
     };
 
-    if (isChatSwitch || !latestCursorRef.current) {
+    if (isChatSwitch || !syncCursorRef.current) {
       fetchInitialMessages();
     } else {
-      syncIncrementalMessages();
+      syncIncrementalMessages(0);
     }
 
     return () => {
       controller.abort();
+      if (continuationTimer) {
+        clearTimeout(continuationTimer);
+      }
       if (isGroup && socket) {
         socket.emit("leaveConversation", currentChatId);
       }
@@ -314,13 +338,14 @@ const useGetMessages = () => {
       // Note: Loading older history acknowledges delivery if needed,
       // but deliberately does NOT auto-mark historical messages as READ.
       const undelivered = getUndeliveredIdsForUser(msgs, authUserId);
-      if (undelivered.length > 0 && socket && socket.connected) {
-        emitReceiptInChunks(socket, "markDelivered", {}, undelivered);
+      if (undelivered.length > 0) {
+        acknowledgeDeliveryIds({ socket, messageIds: undelivered });
       }
 
       dispatch(
         prependOlderMessages({
           chatId: currentChatId,
+          conversationId: payload.conversationId || null,
           messages: msgs,
           hasMore: Boolean(payload.hasMore),
           nextCursor: payload.nextCursor || null,

@@ -13,6 +13,7 @@ import { resetUserState, setSelectedUser } from "../redux/userSlice";
 import { setMessages } from "../redux/messageSlice";
 import { getUserAvatar, getDefaultAvatar } from "../utils/avatar.js";
 import { API_URL, formatApiError, setCsrfToken } from "../utils/api.js";
+import { resetPendingReceipts } from "../utils/receipts.js";
 
 const Sidebar = () => {
   const [search, setSearch] = useState("");
@@ -44,6 +45,7 @@ const Sidebar = () => {
       toast.error(error.response?.data?.message || "Failed to logout");
     }
     localStorage.removeItem("vortex_token");
+    resetPendingReceipts();
     setCsrfToken(null);
     dispatch(resetUserState());
     dispatch(setMessages(null));

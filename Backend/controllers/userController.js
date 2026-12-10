@@ -312,6 +312,7 @@ export const getOtherUsers = async (req, res) => {
         {
           $match: {
             receiverId: loggedInUserOid,
+            senderId: { $ne: loggedInUserOid },
             "readMetadata.userId": { $ne: loggedInUserOid },
           },
         },

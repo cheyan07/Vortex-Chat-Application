@@ -83,17 +83,20 @@ const userSlice = createSlice({
     },
     setSelectedUser: (state, action) => {
       state.selectedUser = action.payload;
-      if (action.payload?._id) {
-        const list =
-          action.payload.type === "GROUP" ? state.groups : state.otherUsers;
-        setListUnreadCount(list, action.payload._id, () => 0);
-      }
     },
     setOnlineUsers: (state, action) => {
       state.onlineUsers = action.payload;
     },
     setGroups: (state, action) => {
-      state.groups = action.payload || [];
+      const nextGroups = action.payload || [];
+      state.groups = nextGroups;
+      if (state.selectedUser?.type === "GROUP" && state.selectedUser?._id) {
+        const selectedIdStr = state.selectedUser._id.toString();
+        const freshGroup = nextGroups.find(
+          (g) => g._id?.toString() === selectedIdStr,
+        );
+        state.selectedUser = freshGroup || null;
+      }
     },
     addGroup: (state, action) => {
       if (!action.payload?._id) return;
@@ -260,6 +263,10 @@ const userSlice = createSlice({
     clearUnreadCount: (state, action) => {
       setListUnreadCount(state.otherUsers, action.payload?.userId, () => 0);
     },
+    setUnreadCount: (state, action) => {
+      const count = Math.max(0, Number(action.payload?.count) || 0);
+      setListUnreadCount(state.otherUsers, action.payload?.userId, () => count);
+    },
     incrementGroupUnreadCount: (state, action) => {
       setListUnreadCount(
         state.groups,
@@ -269,6 +276,10 @@ const userSlice = createSlice({
     },
     clearGroupUnreadCount: (state, action) => {
       setListUnreadCount(state.groups, action.payload?.groupId, () => 0);
+    },
+    setGroupUnreadCount: (state, action) => {
+      const count = Math.max(0, Number(action.payload?.count) || 0);
+      setListUnreadCount(state.groups, action.payload?.groupId, () => count);
     },
     setUserTyping: (state, action) => {
       const { key, userStr } = getTypingTarget(action.payload);
@@ -318,8 +329,10 @@ export const {
   moveGroupToTop,
   incrementUnreadCount,
   clearUnreadCount,
+  setUnreadCount,
   incrementGroupUnreadCount,
   clearGroupUnreadCount,
+  setGroupUnreadCount,
   setUserTyping,
   setUserStoppedTyping,
   clearTypingUsers,

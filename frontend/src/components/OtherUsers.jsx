@@ -11,9 +11,17 @@ const OtherUsers = ({ activeTab, searchQuery = "" }) => {
   useGetOtherUsers();
   useGetGroups();
 
-  const { otherUsers, groups } = useSelector((store) => store.user);
+  const { authUser, otherUsers, groups } = useSelector((store) => store.user);
   const [searchResults, setSearchResults] = useState(null);
   const [isSearching, setIsSearching] = useState(false);
+
+  // Clear search results immediately on account switch/logout
+  useEffect(() => {
+    if (!authUser?._id) {
+      setSearchResults(null);
+      setIsSearching(false);
+    }
+  }, [authUser?._id]);
 
   // Debounced backend user search when searching in direct tab
   useEffect(() => {

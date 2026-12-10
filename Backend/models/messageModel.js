@@ -92,6 +92,10 @@ const messageSchema = new mongoose.Schema(
       ),
     ],
     reactions: [reactionSchema],
+    reactionVersion: {
+      type: Number,
+      default: 0,
+    },
     idempotencyKey: {
       type: String,
     },

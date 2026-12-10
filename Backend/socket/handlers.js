@@ -230,58 +230,74 @@ export const registerSocketHandlers = (io, socket) => {
     activeTypingTargets.clear();
   });
 
-  socket.on("markDelivered", async (rawData = {}) => {
+  socket.on("markDelivered", async (rawData = {}, callback) => {
+    const ack = typeof callback === "function" ? callback : () => {};
     try {
-      if (!(await ensureSocketAuthorizedAndReady("markDelivered"))) return;
-
       const parsed = receiptMarkDeliveredSchema.safeParse(rawData ?? {});
       if (!parsed.success) {
-        emitSocketError({
+        const errPayload = {
           code: "VALIDATION_ERROR",
           message: "Invalid markDelivered payload",
-        });
-        return;
+        };
+        emitSocketError(errPayload);
+        return ack({ ok: false, ...errPayload });
       }
 
-      await acknowledgeDelivery({
+      const authCheck = await ensureSocketAuthorizedAndReady("markDelivered");
+      if (!authCheck) {
+        return ack({ ok: false, code: "REJECTED" });
+      }
+
+      const result = await acknowledgeDelivery({
         io,
         userId: currentUserId,
         messageIds: parsed.data.messageIds,
       });
+      return ack({ ok: true, ...result });
     } catch (err) {
       console.error("Error marking messages as delivered:", err);
-      emitSocketError({
+      const errPayload = {
         code: "INTERNAL_ERROR",
         message: "Failed to record delivery acknowledgement",
-      });
+      };
+      emitSocketError(errPayload);
+      return ack({ ok: false, ...errPayload });
     }
   });
 
-  socket.on("markRead", async (rawData = {}) => {
+  socket.on("markRead", async (rawData = {}, callback) => {
+    const ack = typeof callback === "function" ? callback : () => {};
     try {
-      if (!(await ensureSocketAuthorizedAndReady("markRead"))) return;
-
       const parsed = receiptMarkReadSchema.safeParse(rawData ?? {});
       if (!parsed.success) {
-        emitSocketError({
+        const errPayload = {
           code: "VALIDATION_ERROR",
           message: "Invalid markRead payload",
-        });
-        return;
+        };
+        emitSocketError(errPayload);
+        return ack({ ok: false, ...errPayload });
       }
 
-      await acknowledgeRead({
+      const authCheck = await ensureSocketAuthorizedAndReady("markRead");
+      if (!authCheck) {
+        return ack({ ok: false, code: "REJECTED" });
+      }
+
+      const result = await acknowledgeRead({
         io,
         userId: currentUserId,
         conversationId: parsed.data.conversationId || null,
-        messageIds: parsed.data.messageIds || null,
+        messageIds: parsed.data.messageIds,
       });
+      return ack({ ok: true, ...result });
     } catch (err) {
       console.error("Error marking messages as read:", err);
-      emitSocketError({
+      const errPayload = {
         code: "INTERNAL_ERROR",
         message: "Failed to record read acknowledgement",
-      });
+      };
+      emitSocketError(errPayload);
+      return ack({ ok: false, ...errPayload });
     }
   });
 

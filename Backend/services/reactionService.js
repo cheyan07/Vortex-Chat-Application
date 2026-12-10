@@ -3,16 +3,19 @@ import Conversation from "../models/conversationModel.js";
 import Message from "../models/messageModel.js";
 
 const emitReactionBroadcast = (io, conversation, message) => {
+  if (!io || !conversation?.participants?.length) return;
   const payload = {
     messageId: message._id,
     conversationId: message.conversationId,
     reactions: message.reactions,
+    reactionVersion: message.reactionVersion ?? 0,
   };
-  let emitter = io.to(`conversation:${message.conversationId}`);
+  let emitter = null;
   for (const pId of conversation.participants) {
-    emitter = emitter.to(`user:${pId.toString()}`);
+    const room = `user:${pId.toString()}`;
+    emitter = emitter ? emitter.to(room) : io.to(room);
   }
-  emitter.emit("reactionUpdated", payload);
+  emitter?.emit("reactionUpdated", payload);
 };
 
 const authorizeMessageForReaction = async (
@@ -48,6 +51,22 @@ const authorizeMessageForReaction = async (
   return { message, conversation };
 };
 
+const emitIfAuthorizedMember = async (
+  io,
+  conversationId,
+  userId,
+  updatedMessage,
+) => {
+  const freshConv =
+    await Conversation.findById(conversationId).select("participants");
+  if (
+    freshConv &&
+    freshConv.participants.some((p) => p.toString() === userId.toString())
+  ) {
+    emitReactionBroadcast(io, freshConv, updatedMessage);
+  }
+};
+
 /**
  * Atomically sets or updates the caller's single reaction on a message.
  * Idempotent when retried with the same emoji and safe against concurrent updates from other users.
@@ -76,6 +95,7 @@ export const setReaction = async ({ io, messageId, userId, emoji }) => {
         "reactions.$.emoji": cleanEmoji,
         "reactions.$.createdAt": now,
       },
+      $inc: { reactionVersion: 1 },
     },
     { returnDocument: "after" },
   );
@@ -87,6 +107,7 @@ export const setReaction = async ({ io, messageId, userId, emoji }) => {
         $push: {
           reactions: { userId: userOid, emoji: cleanEmoji, createdAt: now },
         },
+        $inc: { reactionVersion: 1 },
       },
       { returnDocument: "after" },
     );
@@ -100,6 +121,7 @@ export const setReaction = async ({ io, messageId, userId, emoji }) => {
             "reactions.$.emoji": cleanEmoji,
             "reactions.$.createdAt": now,
           },
+          $inc: { reactionVersion: 1 },
         },
         { returnDocument: "after" },
       );
@@ -112,12 +134,7 @@ export const setReaction = async ({ io, messageId, userId, emoji }) => {
     throw err;
   }
 
-  // Re-fetch current conversation participants post-persistence to avoid emitting to concurrently removed users
-  const freshConv =
-    (await Conversation.findById(conversation._id).select("participants")) ||
-    conversation;
-  emitReactionBroadcast(io, freshConv, updated);
-
+  await emitIfAuthorizedMember(io, conversation._id, userId, updated);
   return updated.reactions;
 };
 
@@ -134,7 +151,10 @@ export const clearReaction = async ({ io, messageId, userId }) => {
   const userOid = new mongoose.Types.ObjectId(userId.toString());
   const updated = await Message.findByIdAndUpdate(
     messageId,
-    { $pull: { reactions: { userId: userOid } } },
+    {
+      $pull: { reactions: { userId: userOid } },
+      $inc: { reactionVersion: 1 },
+    },
     { returnDocument: "after" },
   );
 
@@ -144,10 +164,6 @@ export const clearReaction = async ({ io, messageId, userId }) => {
     throw err;
   }
 
-  const freshConv =
-    (await Conversation.findById(conversation._id).select("participants")) ||
-    conversation;
-  emitReactionBroadcast(io, freshConv, updated);
-
+  await emitIfAuthorizedMember(io, conversation._id, userId, updated);
   return updated.reactions;
 };

@@ -3,7 +3,7 @@ import Message from "./Message.jsx";
 import useGetMessages from "../hooks/useGetMessages.jsx";
 import { useDispatch, useSelector } from "react-redux";
 import { useSocket } from "../context/SocketContext";
-import { clearUnreadCount, clearGroupUnreadCount } from "../redux/userSlice";
+import { acknowledgeReadIds } from "../utils/receipts.js";
 import { formatMessageDate } from "../utils/dateTime.js";
 
 const toId = (val) => (val?._id || val)?.toString() || "";
@@ -12,7 +12,9 @@ const Messages = () => {
   const { loadOlderMessages, hasMore, isLoadingInitial, isLoadingOlder } =
     useGetMessages();
 
-  const { messages } = useSelector((store) => store.message);
+  const { messages, activeConversationId } = useSelector(
+    (store) => store.message,
+  );
   const { selectedUser, authUser } = useSelector((store) => store.user);
   const socket = useSocket();
   const dispatch = useDispatch();
@@ -36,31 +38,49 @@ const Messages = () => {
       return;
     }
 
-    const unreadIds = messages
-      .slice(-50)
+    const el = containerRef.current;
+    const isNearBottom =
+      !el || el.scrollHeight - el.scrollTop - el.clientHeight < 350;
+    if (!isNearBottom) {
+      return;
+    }
+
+    const tailMsgs = messages.slice(-200);
+    const unreadIds = tailMsgs
       .filter((m) => {
         const senderStr = toId(m?.senderId);
         if (!senderStr || senderStr === authUserId) return false;
         return !m.readMetadata?.some((r) => toId(r?.userId) === authUserId);
       })
-      .map((m) => m._id)
+      .map((m) => m._id.toString())
       .filter(Boolean);
 
-    if (unreadIds.length === 0 || !socket?.connected) return;
+    if (unreadIds.length === 0) return;
 
-    for (let i = 0; i < unreadIds.length; i += 100) {
-      socket.emit("markRead", {
-        conversationId: selectedId,
-        messageIds: unreadIds.slice(i, i + 100),
-      });
-    }
+    const isGroup = selectedUser?.type === "GROUP";
+    const resolvedConvId =
+      activeConversationId ||
+      toId(tailMsgs[0]?.conversationId) ||
+      (isGroup ? selectedId : null);
 
-    if (selectedUser?.type === "GROUP") {
-      dispatch(clearGroupUnreadCount({ groupId: selectedId }));
-    } else {
-      dispatch(clearUnreadCount({ userId: selectedId }));
-    }
-  }, [authUserId, dispatch, messages, selectedId, selectedUser?.type, socket]);
+    acknowledgeReadIds({
+      socket,
+      dispatch,
+      authUserId,
+      selectedUserId: selectedId,
+      isGroup,
+      conversationId: resolvedConvId,
+      messageIds: unreadIds,
+    });
+  }, [
+    activeConversationId,
+    authUserId,
+    dispatch,
+    messages,
+    selectedId,
+    selectedUser?.type,
+    socket,
+  ]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -79,24 +99,27 @@ const Messages = () => {
   useLayoutEffect(() => {
     const container = containerRef.current;
     const msgList = messages || [];
+    const headId = msgList.length > 0 ? msgList[0]._id?.toString() : null;
     const tailId =
       msgList.length > 0 ? msgList[msgList.length - 1]._id?.toString() : null;
     const isChatChanged = prevChatIdRef.current !== selectedId;
 
-    if (scrollRestoreRef.current && container && !isChatChanged) {
-      const { prevScrollHeight, prevScrollTop } = scrollRestoreRef.current;
-      container.scrollTop =
-        container.scrollHeight - prevScrollHeight + prevScrollTop;
-      scrollRestoreRef.current = null;
-      prevTailIdRef.current = tailId;
-      return;
-    }
-
-    scrollRestoreRef.current = null;
-
     if (isChatChanged) {
+      scrollRestoreRef.current = null;
       prevChatIdRef.current = selectedId;
       prevTailIdRef.current = null;
+    } else if (scrollRestoreRef.current && container) {
+      if (headId && headId !== scrollRestoreRef.current.prevHeadId) {
+        const { prevScrollHeight, prevScrollTop } = scrollRestoreRef.current;
+        container.scrollTop =
+          container.scrollHeight - prevScrollHeight + prevScrollTop;
+        scrollRestoreRef.current = null;
+        prevTailIdRef.current = tailId;
+        return;
+      }
+      // Keep scrollRestoreRef intact if a bottom update raced before prepended messages arrived
+      prevTailIdRef.current = tailId;
+      return;
     }
 
     if (
@@ -114,6 +137,9 @@ const Messages = () => {
 
   const handleScroll = async (e) => {
     const el = e.currentTarget;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 200) {
+      markVisibleTailUnread();
+    }
     if (
       el.scrollTop <= 80 &&
       hasMore &&
@@ -124,6 +150,7 @@ const Messages = () => {
       scrollRestoreRef.current = {
         prevScrollHeight: el.scrollHeight,
         prevScrollTop: el.scrollTop,
+        prevHeadId: messages?.[0]?._id?.toString() || null,
       };
       const loaded = await loadOlderMessages();
       if (!loaded) {

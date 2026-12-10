@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { addMessage } from "../redux/messageSlice";
 import { moveUserToTop, moveGroupToTop } from "../redux/userSlice";
 import { useSocket } from "../context/SocketContext";
+import { acknowledgeDeliveryIds, acknowledgeReadIds } from "../utils/receipts";
 
 const useGetRealTimeMessage = () => {
   const socket = useSocket();
@@ -81,9 +82,10 @@ const useGetRealTimeMessage = () => {
         }
       }
 
-      // Client explicitly acknowledges delivery as soon as any message from another user is received
+      // Client explicitly acknowledges delivery once payload arrives
       if (senderStr && senderStr !== authStr) {
-        socket.emit("markDelivered", {
+        acknowledgeDeliveryIds({
+          socket,
           messageIds: [newMessage._id],
         });
       }
@@ -92,7 +94,12 @@ const useGetRealTimeMessage = () => {
         dispatch(addMessage({ chatId: selectedStr, message: newMessage }));
 
         if (senderStr && senderStr !== authStr && isTabVisible) {
-          socket.emit("markRead", {
+          acknowledgeReadIds({
+            socket,
+            dispatch,
+            authUserId: authStr,
+            selectedUserId: selectedStr,
+            isGroup: isSelectedGroup,
             conversationId: conversationIdStr,
             messageIds: [newMessage._id],
           });

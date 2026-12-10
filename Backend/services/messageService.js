@@ -145,6 +145,23 @@ const persistMessageAndConversationRef = async ({
     try {
       let createdDoc = null;
       await session.withTransaction(async () => {
+        if (!isDirect) {
+          const freshConv = await Conversation.findOne({
+            _id: conversation._id,
+            participants: senderId,
+          })
+            .select("participants")
+            .session(session);
+          if (!freshConv) {
+            throw buildServiceError(
+              403,
+              "You are not a member of this conversation",
+            );
+          }
+          payload.recipientIds = freshConv.participants.filter(
+            (p) => p.toString() !== senderId.toString(),
+          );
+        }
         const docs = await Message.create([payload], { session });
         createdDoc = docs[0];
         await updateConversationLastMessage(
@@ -164,6 +181,19 @@ const persistMessageAndConversationRef = async ({
     } finally {
       await session.endSession();
     }
+  }
+
+  if (!isDirect) {
+    const preCheck = await Conversation.findOne({
+      _id: conversation._id,
+      participants: senderId,
+    }).select("participants");
+    if (!preCheck) {
+      throw buildServiceError(403, "You are not a member of this conversation");
+    }
+    payload.recipientIds = preCheck.participants.filter(
+      (p) => p.toString() !== senderId.toString(),
+    );
   }
 
   const createdDoc = await Message.create(payload);
@@ -298,15 +328,36 @@ export const sendMessageService = async ({
     );
     io?.to(`user:${senderId}`).emit("newMessage", payloadForSender);
   } else {
-    // Re-read current participants right before broadcasting so concurrently removed users do not receive the message
-    const freshConv =
-      (await Conversation.findById(conversation._id).select("participants")) ||
-      conversation;
-    let emitter = io?.to(`conversation:${conversation._id}`);
-    for (const pId of freshConv.participants) {
-      emitter = emitter?.to(`user:${pId.toString()}`);
+    // Re-read authoritative participants post-write; never fall back to stale pre-write data
+    const freshConv = await Conversation.findById(conversation._id).select(
+      "participants",
+    );
+    if (!freshConv) {
+      await Message.deleteOne({ _id: newMessage._id }).catch(() => {});
+      throw buildServiceError(404, "Conversation no longer exists");
     }
-    emitter?.emit("newMessage", payloadForRecipients);
+
+    const senderStr = senderId.toString();
+    const isSenderStillMember = freshConv.participants.some(
+      (pId) => pId.toString() === senderStr,
+    );
+    if (!isSenderStillMember) {
+      await Message.deleteOne({ _id: newMessage._id }).catch(() => {});
+      throw buildServiceError(403, "You are no longer a member of this group");
+    }
+
+    const otherParticipants = freshConv.participants.filter(
+      (pId) => pId.toString() !== senderStr,
+    );
+    if (otherParticipants.length > 0) {
+      emitConversationParticipants(
+        io,
+        otherParticipants,
+        "newMessage",
+        payloadForRecipients,
+      );
+    }
+    io?.to(`user:${senderStr}`).emit("newMessage", payloadForSender);
   }
 
   return {
@@ -331,6 +382,7 @@ export const getMessagesPageService = async ({
 
   if (!conversation) {
     return {
+      conversationId: null,
       messages: [],
       nextCursor: null,
       hasMore: false,
@@ -350,6 +402,7 @@ export const getMessagesPageService = async ({
     });
     if (!anchor) {
       return {
+        conversationId: conversation._id,
         messages: [],
         nextCursor: null,
         hasMore: false,
@@ -375,6 +428,7 @@ export const getMessagesPageService = async ({
       sanitized.length > 0 ? sanitized[sanitized.length - 1]._id : afterCursor;
 
     return {
+      conversationId: conversation._id,
       messages: sanitized,
       nextCursor,
       hasMore,
@@ -414,21 +468,30 @@ export const getMessagesPageService = async ({
     hasMore && sanitizedMessages.length > 0 ? sanitizedMessages[0]._id : null;
 
   return {
+    conversationId: conversation._id,
     messages: sanitizedMessages,
     nextCursor,
     hasMore,
   };
 };
 
-export const getPendingDeliveriesService = async (userId) => {
+export const getPendingDeliveriesService = async ({
+  userId,
+  cursor = null,
+  limit = 50,
+} = {}) => {
+  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 50));
   const userOid = new mongoose.Types.ObjectId(userId.toString());
   const convs = await Conversation.find({ participants: userOid })
-    .select("_id")
+    .select("_id type")
     .lean();
+  const convMap = new Map(convs.map((c) => [c._id.toString(), c]));
   const convIds = convs.map((c) => c._id);
-  if (convIds.length === 0) return [];
+  if (convIds.length === 0) {
+    return { messages: [], nextCursor: null, hasMore: false };
+  }
 
-  const rows = await Message.find({
+  const query = {
     conversationId: { $in: convIds },
     senderId: { $ne: userOid },
     "deliveryMetadata.userId": { $ne: userOid },
@@ -436,14 +499,54 @@ export const getPendingDeliveriesService = async (userId) => {
       { receiverId: userOid },
       { recipientIds: userOid },
       { receiverId: null, recipientIds: { $size: 0 } },
+      { receiverId: null, recipientIds: { $exists: false } },
     ],
-  })
+  };
+
+  if (cursor && mongoose.Types.ObjectId.isValid(cursor)) {
+    const anchor = await Message.findOne({
+      _id: cursor,
+      conversationId: { $in: convIds },
+    })
+      .select("_id createdAt")
+      .lean();
+    if (anchor) {
+      query.$and = [
+        {
+          $or: [
+            { createdAt: { $gt: anchor.createdAt } },
+            { createdAt: anchor.createdAt, _id: { $gt: anchor._id } },
+          ],
+        },
+      ];
+    }
+  }
+
+  const rows = await Message.find(query)
     .sort({ createdAt: 1, _id: 1 })
-    .limit(200)
-    .select("_id conversationId senderId")
+    .limit(limitNum + 1)
+    .populate("senderId", SENDER_PUBLIC_FIELDS)
     .lean();
 
-  return rows;
+  const hasMore = rows.length > limitNum;
+  const sliced = hasMore ? rows.slice(0, limitNum) : rows;
+  const sanitizedMessages = sliced.map((m) => {
+    const conv = convMap.get(m.conversationId?.toString());
+    return {
+      ...sanitizeMessageForViewer(m, userId),
+      conversationType: conv?.type || (m.receiverId ? "DIRECT" : "GROUP"),
+    };
+  });
+  const nextCursor =
+    hasMore && sanitizedMessages.length > 0
+      ? sanitizedMessages[sanitizedMessages.length - 1]._id
+      : null;
+
+  return {
+    messages: sanitizedMessages,
+    nextCursor,
+    hasMore,
+  };
 };
 
 export { emitConversationParticipants };

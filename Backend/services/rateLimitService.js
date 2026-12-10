@@ -152,6 +152,13 @@ export const createIpRateLimiter = ({
 export const consumeReactionQuota = (userId) =>
   consumeMemoryQuota("reaction", userId.toString(), 30, MINUTE_MS);
 
+// Shared delivery & read receipt quotas across both HTTP and Socket.IO
+export const consumeDeliveryReceiptQuota = (userId) =>
+  consumeMemoryQuota("receipt_delivered", userId.toString(), 60, MINUTE_MS);
+
+export const consumeReadReceiptQuota = (userId) =>
+  consumeMemoryQuota("receipt_read", userId.toString(), 60, MINUTE_MS);
+
 // Send message quota checked cleanly so valid idempotent retries are not penalized
 export const consumeSendMessageQuota = (userId) =>
   consumeMemoryQuota("send_message", userId.toString(), 60, MINUTE_MS);
@@ -213,6 +220,30 @@ export const httpLimiters = {
     windowMs: MINUTE_MS,
     message: "Too many message history requests, please slow down.",
   }),
+  deliveryReceipt: (req, res, next) => {
+    const result = consumeDeliveryReceiptQuota(req.id);
+    if (!result.allowed) {
+      return sendRateLimitResponse(
+        res,
+        "Too many delivery acknowledgements, please slow down.",
+        result,
+      );
+    }
+    attachRateLimitHeaders(res, result);
+    next();
+  },
+  readReceipt: (req, res, next) => {
+    const result = consumeReadReceiptQuota(req.id);
+    if (!result.allowed) {
+      return sendRateLimitResponse(
+        res,
+        "Too many read acknowledgements, please slow down.",
+        result,
+      );
+    }
+    attachRateLimitHeaders(res, result);
+    next();
+  },
 };
 
 // Socket.IO Policies (scoped primarily by authenticated userId)
@@ -232,6 +263,12 @@ export const SOCKET_POLICIES = {
 export const consumeSocketQuota = (eventKey, userId) => {
   if (eventKey === "reaction") {
     return consumeReactionQuota(userId);
+  }
+  if (eventKey === "markDelivered") {
+    return consumeDeliveryReceiptQuota(userId);
+  }
+  if (eventKey === "markRead") {
+    return consumeReadReceiptQuota(userId);
   }
   const policy = SOCKET_POLICIES[eventKey];
   if (!policy) {

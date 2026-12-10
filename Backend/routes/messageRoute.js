@@ -12,12 +12,15 @@ import isAuthenticated from "../middleware/isAuthenticated.js";
 import {
   reactionLimiter,
   messageHistoryLimiter,
+  deliveryReceiptLimiter,
+  readReceiptLimiter,
 } from "../middleware/rateLimiter.js";
 import {
   validate,
   sendMessageSchema,
   reactionSchema,
   messageQuerySchema,
+  pendingDeliveriesQuerySchema,
   receiptMarkDeliveredSchema,
   receiptMarkReadSchema,
   validateObjectIdParam,
@@ -27,13 +30,19 @@ const router = express.Router();
 
 router
   .route("/pending/deliveries")
-  .get(isAuthenticated, messageHistoryLimiter, getPendingDeliveries);
+  .get(
+    isAuthenticated,
+    messageHistoryLimiter,
+    validate({ query: pendingDeliveriesQuerySchema }),
+    getPendingDeliveries,
+  );
 
 router
   .route("/delivered")
   .post(
     isAuthenticated,
     validate({ body: receiptMarkDeliveredSchema }),
+    deliveryReceiptLimiter,
     markMessagesDeliveredHttp,
   );
 
@@ -42,6 +51,7 @@ router
   .post(
     isAuthenticated,
     validate({ body: receiptMarkReadSchema }),
+    readReceiptLimiter,
     markMessagesReadHttp,
   );
 

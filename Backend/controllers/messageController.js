@@ -69,10 +69,15 @@ export const getMessage = async (req, res) => {
 
 export const getPendingDeliveries = async (req, res) => {
   try {
-    const messages = await getPendingDeliveriesService(req.id);
+    const { cursor, limit } = req.validatedQuery || req.query;
+    const result = await getPendingDeliveriesService({
+      userId: req.id,
+      cursor,
+      limit,
+    });
     return res.status(200).json({
       success: true,
-      messages,
+      ...result,
     });
   } catch (err) {
     return handleServiceError(res, err, "getPendingDeliveries");
@@ -81,14 +86,18 @@ export const getPendingDeliveries = async (req, res) => {
 
 export const markMessagesDeliveredHttp = async (req, res) => {
   try {
-    const updated = await acknowledgeDelivery({
+    const result = await acknowledgeDelivery({
       io,
       userId: req.id,
       messageIds: req.body.messageIds,
     });
     return res.status(200).json({
       success: true,
-      updatedCount: updated.length,
+      updatedCount: result.updatedCount,
+      messageIds: result.messageIds,
+      deliveredAt: result.deliveredAt,
+      statuses: result.statuses,
+      deliveryMetadataByMessage: result.deliveryMetadataByMessage,
     });
   } catch (err) {
     return handleServiceError(res, err, "markMessagesDeliveredHttp");
@@ -101,11 +110,19 @@ export const markMessagesReadHttp = async (req, res) => {
       io,
       userId: req.id,
       conversationId: req.body.conversationId || null,
-      messageIds: req.body.messageIds || null,
+      messageIds: req.body.messageIds,
     });
     return res.status(200).json({
       success: true,
       updatedCount: result.updatedCount,
+      conversationId: result.conversationId,
+      messageIds: result.messageIds || [],
+      readAt: result.readAt || null,
+      statuses: result.statuses || {},
+      readMetadataByMessage: result.readMetadataByMessage || {},
+      deliveryMetadataByMessage: result.deliveryMetadataByMessage || {},
+      unreadCount: result.unreadCount,
+      unreadCounts: result.unreadCounts || {},
     });
   } catch (err) {
     return handleServiceError(res, err, "markMessagesReadHttp");

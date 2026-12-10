@@ -88,14 +88,15 @@ export const receiptMarkDeliveredSchema = z.object({
   messageIds: z.array(objectIdSchema).min(1).max(100),
 });
 
-export const receiptMarkReadSchema = z
-  .object({
-    conversationId: objectIdSchema.optional(),
-    messageIds: z.array(objectIdSchema).min(1).max(100).optional(),
-  })
-  .refine((d) => Boolean(d.conversationId || d.messageIds?.length), {
-    message: "conversationId or messageIds is required",
-  });
+export const receiptMarkReadSchema = z.object({
+  conversationId: objectIdSchema.optional(),
+  messageIds: z
+    .array(objectIdSchema, {
+      error: "messageIds must be an array of valid message IDs",
+    })
+    .min(1, "At least one message ID is required")
+    .max(100, "Cannot acknowledge more than 100 messages at once"),
+});
 
 export const socketTypingSchema = z
   .object({
@@ -178,6 +179,11 @@ export const paginationQuerySchema = z.object({
 export const messageQuerySchema = z.object({
   cursor: objectIdSchema.optional(),
   afterCursor: objectIdSchema.optional(),
+  limit: optionalPositiveInt("Limit"),
+});
+
+export const pendingDeliveriesQuerySchema = z.object({
+  cursor: objectIdSchema.optional(),
   limit: optionalPositiveInt("Limit"),
 });
 
