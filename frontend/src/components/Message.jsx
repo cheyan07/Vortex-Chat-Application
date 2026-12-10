@@ -18,13 +18,6 @@ const Message = ({ message }) => {
       authUser._id.toString(),
   );
 
-  const handleAddReaction = (emoji) => {
-    if (socket && message?._id) {
-      socket.emit("addReaction", { messageId: message._id, emoji });
-    }
-    setShowReactionMenu(false);
-  };
-
   const reactionCounts = (message?.reactions || []).reduce((acc, curr) => {
     acc[curr.emoji] = (acc[curr.emoji] || 0) + 1;
     return acc;
@@ -40,13 +33,39 @@ const Message = ({ message }) => {
     )
     .map((r) => r.emoji);
 
+  const handleToggleReaction = (emoji) => {
+    if (socket && message?._id) {
+      if (userReactions.includes(emoji)) {
+        socket.emit("removeReaction", { messageId: message._id });
+      } else {
+        socket.emit("addReaction", { messageId: message._id, emoji });
+      }
+    }
+    setShowReactionMenu(false);
+  };
+
   const renderStatus = () => {
     if (!isSender) return null;
+
+    const isGroup = selectedUser?.type === "GROUP";
+    const totalRecipients = Array.isArray(message?.recipientIds)
+      ? message.recipientIds.length
+      : 0;
+    const deliveredCount = Array.isArray(message?.deliveryMetadata)
+      ? message.deliveryMetadata.length
+      : 0;
+    const readCount = Array.isArray(message?.readMetadata)
+      ? message.readMetadata.length
+      : 0;
 
     if (message?.status === "READ") {
       return (
         <span
-          title="Read"
+          title={
+            isGroup && totalRecipients > 0
+              ? `Read by all (${readCount}/${totalRecipients})`
+              : "Read"
+          }
           className="text-sky-400 font-bold inline-flex items-center"
         >
           <IoCheckmarkDone className="w-3.5 h-3.5" />
@@ -54,18 +73,28 @@ const Message = ({ message }) => {
       );
     }
     if (message?.status === "DELIVERED") {
+      const title =
+        isGroup && totalRecipients > 0
+          ? readCount > 0
+            ? `Read by ${readCount}/${totalRecipients} · Delivered to all`
+            : `Delivered to all (${deliveredCount}/${totalRecipients})`
+          : "Delivered";
       return (
         <span
-          title="Delivered"
+          title={title}
           className="text-zinc-300 font-bold inline-flex items-center"
         >
           <IoCheckmarkDone className="w-3.5 h-3.5" />
         </span>
       );
     }
+    const sentTitle =
+      isGroup && totalRecipients > 0
+        ? `Sent (${deliveredCount}/${totalRecipients} delivered · ${readCount}/${totalRecipients} read)`
+        : "Sent";
     return (
       <span
-        title="Sent"
+        title={sentTitle}
         className="text-zinc-300/80 font-bold inline-flex items-center"
       >
         <IoCheckmark className="w-3.5 h-3.5" />
@@ -156,7 +185,7 @@ const Message = ({ message }) => {
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleAddReaction(emoji);
+                      handleToggleReaction(emoji);
                     }}
                     className={`text-[11px] leading-none px-2 py-0.5 rounded-full flex items-center gap-1 border shadow-md transition-all hover:scale-110 active:scale-95 ${
                       hasUserReacted
@@ -185,7 +214,7 @@ const Message = ({ message }) => {
             <button
               key={emoji}
               type="button"
-              onClick={() => handleAddReaction(emoji)}
+              onClick={() => handleToggleReaction(emoji)}
               className="hover:scale-125 transition-transform text-base p-0.5"
             >
               {emoji}

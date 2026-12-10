@@ -71,6 +71,10 @@ const conversationSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "Message",
     },
+    lastMessageCreatedAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true },
 );

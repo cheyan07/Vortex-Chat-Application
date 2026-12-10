@@ -8,7 +8,7 @@ import {
   setSelectedUser,
 } from "../redux/userSlice";
 import { getUserAvatar, getDefaultAvatar } from "../utils/avatar.js";
-import { API_URL } from "../utils/api";
+import { API_URL, formatApiError } from "../utils/api";
 
 const GroupInfoModal = ({ group, isOpen, onClose }) => {
   const { authUser, otherUsers } = useSelector((store) => store.user);
@@ -63,7 +63,7 @@ const GroupInfoModal = ({ group, isOpen, onClose }) => {
         setIsEditing(false);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to update group");
+      toast.error(formatApiError(err, "Failed to update group"));
     } finally {
       setLoading(false);
     }
@@ -85,7 +85,7 @@ const GroupInfoModal = ({ group, isOpen, onClose }) => {
         dispatch(updateGroupInState(res.data.group));
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to update role");
+      toast.error(formatApiError(err, "Failed to update role"));
     } finally {
       setLoading(false);
     }
@@ -109,7 +109,7 @@ const GroupInfoModal = ({ group, isOpen, onClose }) => {
         dispatch(updateGroupInState(res.data.group));
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to remove member");
+      toast.error(formatApiError(err, "Failed to remove member"));
     } finally {
       setLoading(false);
     }
@@ -131,7 +131,7 @@ const GroupInfoModal = ({ group, isOpen, onClose }) => {
         setNewMembersToAdd([]);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to add members");
+      toast.error(formatApiError(err, "Failed to add members"));
     } finally {
       setLoading(false);
     }
@@ -156,7 +156,7 @@ const GroupInfoModal = ({ group, isOpen, onClose }) => {
         onClose();
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to leave group");
+      toast.error(formatApiError(err, "Failed to leave group"));
     } finally {
       setLoading(false);
     }

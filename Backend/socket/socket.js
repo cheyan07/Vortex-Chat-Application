@@ -1,12 +1,17 @@
 import { Server } from "socket.io";
 import http from "http";
 import express from "express";
-import jwt from "jsonwebtoken";
-import mongoose from "mongoose";
 import * as cookie from "cookie";
 import { parseCookie } from "cookie";
-import { env, corsOriginHandler, isAllowedOrigin } from "../config/env.js";
-import Message from "../models/messageModel.js";
+import { corsOriginHandler, isAllowedOrigin } from "../config/env.js";
+import {
+  extractAuthToken,
+  verifyActiveSessionToken,
+} from "../services/sessionService.js";
+import {
+  consumeSocketConnectionQuota,
+  getClientIp,
+} from "../services/rateLimitService.js";
 
 const app = express();
 const server = http.createServer(app);
@@ -19,7 +24,9 @@ const io = new Server(server, {
   },
 });
 
+const MAX_TIMEOUT_MS = 2_147_483_647;
 const userSocketMap = new Map();
+const socketExpiryTimers = new Map();
 
 export const isUserOnline = (userId) => {
   if (!userId) return false;
@@ -35,11 +42,6 @@ export const getUserSocketIds = (userId) => {
   return sockets ? Array.from(sockets) : [];
 };
 
-export const getReceiverSocketId = (receiverId) => {
-  const sockets = getUserSocketIds(receiverId);
-  return sockets.length > 0 ? sockets[0] : null;
-};
-
 export const emitToUser = (userId, event, data) => {
   if (!userId) return;
   io.to(`user:${userId.toString()}`).emit(event, data);
@@ -50,9 +52,68 @@ export const emitToConversation = (conversationId, event, data) => {
   io.to(`conversation:${conversationId.toString()}`).emit(event, data);
 };
 
-io.use((socket, next) => {
+export const disconnectSessionSockets = (userId, sessionId) => {
+  if (!userId || !sessionId) return;
+  const socketIds = getUserSocketIds(userId);
+  for (const sId of socketIds) {
+    const s = io.sockets.sockets.get(sId);
+    if (s && s.sessionId === sessionId) {
+      s.emit("auth_expired", {
+        code: "SESSION_REVOKED",
+        message: "Logged out from this session.",
+      });
+      s.disconnect(true);
+    }
+  }
+};
+
+export const cleanupAllSocketResources = () => {
+  for (const timer of socketExpiryTimers.values()) {
+    clearTimeout(timer);
+  }
+  socketExpiryTimers.clear();
+  for (const s of io.sockets.sockets.values()) {
+    s.disconnect(true);
+  }
+  userSocketMap.clear();
+};
+
+const clearExpiryTimer = (socketId) => {
+  const timer = socketExpiryTimers.get(socketId);
+  if (timer) {
+    clearTimeout(timer);
+    socketExpiryTimers.delete(socketId);
+  }
+};
+
+const scheduleSocketExpiry = (socket, expSeconds) => {
+  clearExpiryTimer(socket.id);
+  if (!expSeconds) return;
+
+  const checkExpiry = () => {
+    const remainingMs = expSeconds * 1000 - Date.now();
+    if (remainingMs <= 0) {
+      clearExpiryTimer(socket.id);
+      socket.emit("auth_expired", {
+        code: "TOKEN_EXPIRED",
+        message: "Session expired, please login again.",
+      });
+      socket.disconnect(true);
+      return;
+    }
+    const timer = setTimeout(
+      checkExpiry,
+      Math.min(remainingMs, MAX_TIMEOUT_MS),
+    );
+    timer.unref?.();
+    socketExpiryTimers.set(socket.id, timer);
+  };
+
+  checkExpiry();
+};
+
+io.use(async (socket, next) => {
   try {
-    // Reject cross-origin WebSocket upgrades from untrusted origins
     const origin = socket.handshake.headers?.origin;
     if (origin && !isAllowedOrigin(origin)) {
       return next(
@@ -60,10 +121,8 @@ io.use((socket, next) => {
       );
     }
 
-    let token = null;
-
-    // 1. Primary: Check HTTP-only cookie in handshake headers
     const rawCookies = socket.handshake.headers?.cookie;
+    let cookieToken = null;
     if (rawCookies) {
       const parsedCookies =
         typeof parseCookie === "function"
@@ -71,46 +130,64 @@ io.use((socket, next) => {
           : typeof cookie.parse === "function"
             ? cookie.parse(rawCookies)
             : {};
-      token = parsedCookies.token;
+      cookieToken = parsedCookies.token || null;
     }
 
-    // 2. Fallback: Check Authorization header Bearer token (non-browser API clients)
-    if (
-      !token &&
-      socket.handshake.headers?.authorization?.startsWith("Bearer ")
-    ) {
-      token = socket.handshake.headers.authorization.split(" ")[1];
-    }
+    const { token, malformedHeader } = extractAuthToken({
+      cookieToken,
+      authHeader: socket.handshake.headers?.authorization,
+      handshakeAuthToken: socket.handshake.auth?.token,
+    });
 
-    // 3. Legacy fallback: Check handshake auth object (non-browser scripts)
-    if (!token && socket.handshake.auth?.token) {
-      token = socket.handshake.auth.token;
-    }
-
-    if (!token) {
+    if (malformedHeader) {
       return next(
-        new Error("Authentication error: No authentication token provided"),
+        new Error("Authentication error: Malformed Authorization header"),
       );
     }
 
-    const decoded = jwt.verify(token, env.JWT_SECRET_KEY);
-    if (!decoded || !decoded.userId) {
-      return next(new Error("Authentication error: Invalid token payload"));
+    const { user, decoded, sid } = await verifyActiveSessionToken(token);
+    const clientIp = getClientIp(socket);
+    const connQuota = consumeSocketConnectionQuota(
+      clientIp,
+      user._id.toString(),
+    );
+    if (!connQuota.allowed) {
+      return next(
+        new Error(
+          `Rate limit error: Too many socket connections. Try again in ${connQuota.retryAfterSeconds}s`,
+        ),
+      );
     }
 
-    socket.userId = decoded.userId.toString();
+    socket.userId = user._id.toString();
+    socket.sessionId = sid;
+    socket.tokenExp = decoded.exp || null;
+    socket.user = user;
     next();
   } catch (err) {
     return next(
-      new Error("Authentication error: " + (err.message || "Unauthorized")),
+      new Error("Authentication error: " + (err?.message || "Unauthorized")),
     );
   }
 });
 
 import { registerSocketHandlers } from "./handlers.js";
 
-io.on("connection", async (socket) => {
+io.on("connection", (socket) => {
   const userId = socket.userId;
+
+  // Reject immediately if already expired during async handshake
+  if (socket.tokenExp && socket.tokenExp * 1000 <= Date.now()) {
+    socket.emit("auth_expired", {
+      code: "TOKEN_EXPIRED",
+      message: "Session expired, please login again.",
+    });
+    socket.disconnect(true);
+    return;
+  }
+
+  scheduleSocketExpiry(socket, socket.tokenExp);
+
   // Private user room ensures io.to(`user:${userId}`) reaches all open tabs
   socket.join(`user:${userId}`);
 
@@ -121,65 +198,12 @@ io.on("connection", async (socket) => {
 
   io.emit("getOnlineUsers", getOnlineUsers());
 
-  socket.on("getOnlineUsers", () => {
-    socket.emit("getOnlineUsers", getOnlineUsers());
-  });
-
+  // Offline/pending messages are NOT marked DELIVERED automatically on connect;
+  // recipients explicitly emit `markDelivered` after fetching/receiving them.
   registerSocketHandlers(io, socket, userSocketMap);
 
-  // Synchronize pending direct delivery receipts when user comes online / reconnects
-  if (
-    mongoose.connection.readyState === 1 &&
-    mongoose.Types.ObjectId.isValid(userId)
-  ) {
-    try {
-      const pendingMessages = await Message.find({
-        receiverId: userId,
-        status: "SENT",
-      }).select("_id senderId");
-
-      if (pendingMessages.length > 0) {
-        const now = new Date();
-        const pendingIds = pendingMessages.map((m) => m._id);
-        await Promise.all([
-          Message.updateMany(
-            { _id: { $in: pendingIds }, status: "SENT" },
-            { $set: { status: "DELIVERED" } },
-          ),
-          Message.updateMany(
-            {
-              _id: { $in: pendingIds },
-              "deliveryMetadata.userId": { $ne: userId },
-            },
-            { $push: { deliveryMetadata: { userId, deliveredAt: now } } },
-          ),
-        ]);
-
-        const bySender = new Map();
-        for (const msg of pendingMessages) {
-          const sId = msg.senderId?.toString();
-          if (!sId) continue;
-          if (!bySender.has(sId)) bySender.set(sId, []);
-          bySender.get(sId).push(msg._id);
-        }
-
-        for (const [sId, msgIds] of bySender.entries()) {
-          io.to(`user:${sId}`).emit("messagesDelivered", {
-            messageIds: msgIds,
-            deliveredTo: userId,
-            deliveredAt: now,
-          });
-        }
-      }
-    } catch (syncErr) {
-      console.error(
-        "Failed to synchronize pending deliveries on socket connect:",
-        syncErr,
-      );
-    }
-  }
-
   socket.on("disconnect", () => {
+    clearExpiryTimer(socket.id);
     const userSockets = userSocketMap.get(userId);
     if (userSockets) {
       userSockets.delete(socket.id);

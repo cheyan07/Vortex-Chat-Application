@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 
 <div align="center">
 
@@ -13,6 +14,22 @@ A full-stack messaging application built with the MERN stack, featuring real-tim
 [![Express.js](https://img.shields.io/badge/Express.js-000000?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/)
 [![Socket.IO](https://img.shields.io/badge/Socket.IO-010101?style=for-the-badge&logo=socket.io&logoColor=white)](https://socket.io/)
+=======
+<div align="center">
+
+# Vortex
+
+### Real-Time Messaging Platform
+
+A full-stack messaging application built with the MERN stack, featuring real-time communication, HTTP-only cookie authentication, session-bound CSRF protection, reliable message delivery and read tracking, role-based group administration, and customizable privacy controls.
+
+[![React](https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
+[![Vite](https://img.shields.io/badge/Vite_7-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
+[![Node.js](https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![Express.js](https://img.shields.io/badge/Express_5-000000?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com/)
+[![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/)
+[![Socket.IO](https://img.shields.io/badge/Socket.IO_4-010101?style=for-the-badge&logo=socket.io&logoColor=white)](https://socket.io/)
+>>>>>>> b187e89 (Improve message reliability, concurrency, session security and rate limiting)
 [![Redux](https://img.shields.io/badge/Redux_Toolkit-764ABC?style=for-the-badge&logo=redux&logoColor=white)](https://redux-toolkit.js.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![DaisyUI](https://img.shields.io/badge/DaisyUI-1AD1A5?style=for-the-badge&logo=daisyui&logoColor=white)](https://daisyui.com/)
@@ -22,6 +39,7 @@ A full-stack messaging application built with the MERN stack, featuring real-tim
 
 ---
 
+<<<<<<< HEAD
 ## Overview
 
 Vortex is a real-time messaging application designed around secure communication, reliable message delivery, and maintainable backend architecture.
@@ -47,11 +65,37 @@ Beyond basic messaging, Vortex addresses engineering challenges such as concurre
 - [Current Limitations](#current-limitations)
 - [Future Improvements](#future-improvements)
 - [Author](#author)
+=======
+## Table of Contents
+
+- [Overview](#overview)
+- [Features](#features)
+- [Technology Stack](#technology-stack)
+- [System Architecture](#system-architecture)
+- [Engineering Highlights](#engineering-highlights)
+- [Security & Rate Limiting](#security--rate-limiting)
+- [Database Design](#database-design)
+- [REST API Reference](#rest-api-reference)
+- [Socket.IO Events](#socketio-events)
+- [Getting Started](#getting-started)
+- [Deployment](#deployment)
+- [Current Limitations](#current-limitations)
+- [Author](#author)
+
+---
+
+## Overview
+
+Vortex is a single-instance modular-monolith MERN + Socket.IO real-time chat application built around correctness under concurrency, reliable message synchronization, and strict transport/session security.
+
+It supports one-to-one direct chats and administered group conversations, multi-tab online presence, throttled typing indicators, single-reaction-per-user message reactions, explicit client-acknowledged 3-state delivery/read receipts, incremental reconnect catch-up, infinite-scroll message history pagination, and server-enforced profile privacy.
+>>>>>>> b187e89 (Improve message reliability, concurrency, session security and rate limiting)
 
 ---
 
 ## Features
 
+<<<<<<< HEAD
 ### Real-Time Messaging
 
 - Instant one-to-one messaging using Socket.IO.
@@ -738,11 +782,274 @@ npm install
 
 Create a `.env` file inside the `Backend` directory using `Backend/.env.example` as a reference.
 
+=======
+### Real-Time Messaging & Pagination
+- Instant 1-to-1 and group messaging over WebSockets (with polling fallback) via Socket.IO 4.
+- Backward infinite-scroll cursor pagination (`?cursor=<messageId>&limit=50`) preserving scroll position when prepending older messages.
+- Forward bounded incremental catch-up (`?afterCursor=<messageId>&limit=50`) on reconnect without dropping same-millisecond messages or resetting existing history.
+- UTC message timestamps formatted into client-local time with calendar day separators (`Today`, `Yesterday`, formatted dates).
+- Real-time throttled typing indicators (`typing` / `stopTyping`) cleaned up on disconnect and conversation switch.
+- Multi-tab and multi-device presence (`Map<userId, Set<socketId>>`).
+- Explicit-action single-reaction-per-user emoji picker and floating bar (`❤️`, `😂`, `👍`, `😮`, `😢`, `🔥`).
+- Unread counters (including group `readMetadata` aggregations) and monotonic activity-sorted sidebar previews.
+
+### Reliability & Delivery Semantics
+- **Explicit 3-state delivery lifecycle** (`SENT` → `DELIVERED` → `READ`): online presence alone never promotes a message to `DELIVERED`.
+- Independent per-recipient `deliveryMetadata` and `readMetadata` tracking using a send-time `recipientIds` snapshot.
+- Client-side per-conversation drafts and retry state preserving the original `crypto.randomUUID()` `idempotencyKey`.
+- Read acknowledgements restricted to visible browser tabs (`document.visibilityState === "visible"` / window focus).
+- Monotonic Redux merge pipeline preventing stale HTTP responses from overwriting newer Socket.IO events or read states.
+
+### Group Conversations & Administration
+- Server-enforced RBAC with `GROUP_ADMIN` and `GROUP_MEMBER` roles.
+- Configurable maximum group size (`MAX_GROUP_SIZE`, default `100`).
+- Admin operations: create group, edit group metadata/avatar, add members, remove members, promote/demote roles.
+- Last-administrator protection (blocks last admin demotion; automatically promotes an eligible remaining member if the final admin leaves).
+- Automatic deletion of empty groups and orphaned `Message` records when the final participant leaves.
+- Double-sweep Socket.IO room eviction (`io.in(userRoom).socketsLeave(room)`) on member removal or leave.
+
+### User Profiles & Privacy
+- Cookie-authenticated sessions with user discovery (`GET /api/v1/user?search=...`).
+- Multer memory uploads validated by file magic bytes + SVG/XML/HTML signature rejection + 5MB size limit, backed by Cloudinary.
+- Gender-aware local static default avatars (`/default_male.jpg` and `/default_female.jpg`).
+- Viewer-aware sanitization (`profileVisibility` and `profilePhotoVisibility` configurable between `PUBLIC` and `PRIVATE`).
+
+---
+
+## Technology Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| Frontend | React 19, JavaScript, Vite 7 |
+| Styling | Tailwind CSS 3, DaisyUI 4 |
+| State Management | Redux Toolkit, scoped Redux Persist (`authUser` identity only) |
+| Backend | Node.js, Express 5 |
+| Database | MongoDB, Mongoose 9 |
+| Real-Time Communication | Socket.IO 4 |
+| Authentication & Security | `HS256` JWT in `httpOnly` cookies, `bcryptjs`, session-bound HMAC CSRF, Helmet, CORS, Zod 4 |
+| File Uploads & Storage | Multer 2 (memory storage), Cloudinary 2 |
+| HTTP Client | Axios (with `withCredentials: true` and CSRF recovery interceptor) |
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart TD
+    A["React 19 + Vite Client"] --> B["Redux Toolkit (messages in-memory, authUser persisted)"]
+
+    A -->|"HTTPS REST + CSRF + Cookie"| C["Express 5 API"]
+    A <-->|"WebSocket / Polling + Cookie"| D["Socket.IO 4 Server"]
+
+    C --> E["Helmet, CORS, Origin/CSRF, Rate Limiters, Auth, Zod"]
+    E --> F["Controllers & Services"]
+
+    D --> G["Origin & Session Handshake Auth + Rate Quotas"]
+    G --> H["Socket Event Handlers & Receipt/Reaction Services"]
+
+    F --> I["Mongoose 9 Models"]
+    H --> I
+
+    I --> J[("MongoDB")]
+    F --> K["Cloudinary"]
+```
+
+- **Backend structure (`Backend/`):** `config/` (env/DB/Cloudinary), `models/`, `middleware/` (auth, CSRF, rate limiters, upload signature verification, Zod schemas), `services/` (`sessionService`, `messageService`, `conversationService`, `receiptService`, `reactionService`, `groupService`, `rateLimitService`), `controllers/`, `routes/`, `socket/`, `utils/`, `scripts/`.
+- **Frontend structure (`frontend/src/`):** `redux/` (`store.js`, `userSlice.js`, `messageSlice.js`), `context/SocketContext.jsx`, `hooks/` (`useGetUser`, `useGetOtherUsers`, `useGetGroups`, `useGetMessages`, `useGetRealTimeMessage`), `components/`, `utils/api.js`.
+
+---
+
+## Engineering Highlights
+
+### 1. Explicit Receipt Semantics & Group Snapshot Isolation
+- Messages always persist with `status: "SENT"` (`deliveryMetadata: []`, `readMetadata: []`) regardless of whether recipients currently hold an active socket.
+- Delivery only transitions when the recipient fetches messages (or syncs `/api/v1/message/pending/deliveries` on connect) and explicitly emits `markDelivered` (or `POST /api/v1/message/delivered`).
+- Each message records `recipientIds` at send time (all intended recipients excluding the sender):
+  - **Independent recording:** Recipients record entries in `deliveryMetadata` and `readMetadata` independently—later recipients are never blocked by `status !== "SENT"`.
+  - **Implicit delivery on read:** A valid `markRead` atomically records both `deliveryMetadata` and `readMetadata` if delivery was not yet acknowledged.
+  - **Aggregate status:** `status` upgrades monotonically (`SENT` → `DELIVERED` when every ID in `recipientIds` is in `deliveryMetadata`; `DELIVERED` → `READ` when every ID is in `readMetadata`).
+  - **Membership changes:** Historical messages retain their send-time `recipientIds` target set. New members added later receive subsequent messages going forward; removed members cannot read or emit receipts for conversations they no longer belong to; leaving/removed members only retain receipt rights if still active participants.
+  - **Grouped notifications:** Receipt emissions (`messagesDelivered`, `messagesRead`) are grouped by `(senderId, conversationId)` so multi-sender batches never leak message IDs across senders.
+
+### 2. Concurrency-Safe Conversation Creation & Latest-Message Consistency
+- 1-to-1 chats enforce a deterministic `directKey` (`[id1, id2].sort().join("_")`) backed by a unique sparse index (`Conversation.getDirectKey`).
+- `persistMessageAndConversationRef` runs inside a MongoDB transaction when `supportsTransactions()` detects a ReplicaSet/Sharded topology, and falls back to atomic conditional `updateConversationLastMessage` writes (with retry + idempotent retry repair) on standalone deployments.
+- Conditional `$or` filters compare `lastMessageCreatedAt` and `_id` so out-of-order concurrent writes never overwrite a newer `lastMessage`.
+
+### 3. Hardened Message Idempotency
+- Messages carry an optional `idempotencyKey` matching `^[a-zA-Z0-9_-]{8,100}$` under a partial unique index `{ senderId: 1, idempotencyKey: 1 }`.
+- Retries (including `E11000` duplicate-key collision recovery) revalidate active conversation membership (`403` if removed), verify identical target conversation + trimmed message body (`409 Conflict` if reused for a different target or text), repair missing `lastMessage` references if needed, emit no duplicate Socket.IO/unread notifications, and **do not** consume the `60/min` send quota.
+
+### 4. Backward Pagination & Incremental Reconnect Sync
+- **History scrolling (`GET /api/v1/message/:id?cursor=<messageId>&limit=50`):** Queries deterministic tuple `(createdAt < cursor.createdAt) || (createdAt === cursor.createdAt && _id < cursor._id)`, fetching `limit + 1` rows to derive `nextCursor` and `hasMore`. `Messages.jsx` preserves `scrollTop` via `useLayoutEffect` when older messages prepend.
+- **Reconnect catch-up (`GET /api/v1/message/:id?afterCursor=<messageId>&limit=50`):** Queries ascending `(createdAt, _id)` strictly after `latestCursor`, catching up in up to `40` bounded batches per reconnect. Missing anchor cursors signal `{ resetRequired: true }` so the client cleanly re-fetches the latest window. Reading or loading older history does **not** implicitly mark unseen messages as `READ`; only explicit client `markRead` while the tab is visible promotes read state.
+
+### 5. Optimistic Concurrency Group RBAC
+- `groupService.js` protects group updates, member additions, removals, role promotions/demotions, and `leaveGroup` using Mongoose `__v` optimistic concurrency retries (`MAX_CONFLICT_RETRIES = 4`) and conditional `participants` filters, returning `409 Conflict` if concurrent updates exhaust retries.
+
+### 6. Idempotent Atomic Reactions
+- Each user holds at most one reaction per message. `reactionService.js` shares `setReaction` and `clearReaction` across REST and Socket.IO using atomic positional updates / `$ne` guards and duplicate-retry protection, while the UI dispatches `addReaction` vs `removeReaction` explicitly based on current reaction state.
+
+---
+
+## Security & Rate Limiting
+
+### Authentication, Sessions & CSRF
+- **Startup fail-fast validation (`Backend/config/env.js`):** Refuses to start if `MONGO_URI` or `JWT_SECRET_KEY` (minimum `32` characters) is missing; in `NODE_ENV=production`, also rejects known placeholders and fewer than `8` unique characters.
+- **HS256 & Session Tracking (`Backend/services/sessionService.js`):** Explicitly enforces `algorithms: ["HS256"]`, `1d` expiration, unique `sid`, and `tokenVersion` (`tv`). Revoked `sid` tokens are cached in memory and persisted to the TTL-indexed `RevokedSession` collection; logout revokes the session and disconnects all matching active sockets immediately (`auth_expired`).
+- **Scheduled Socket Expiry & Fail-Closed DB Checks:** Sockets schedule timers to auto-disconnect on JWT `exp` and verify session revocation + DB availability on protected events. Deleted user accounts immediately fail with `401`.
+- **Strict Token Precedence:** `extractAuthToken` checks Cookie first, then `Authorization: Bearer <token>`, then `handshake.auth.token` (without falling back if a cookie token is invalid or an `Authorization` header is malformed).
+- **Passwords:** Registration validates `8–72` characters and max `72` UTF-8 bytes; login runs timing-equalized `bcryptjs.compare` against a dummy hash when the username does not exist.
+- **Session-Bound CSRF (`Backend/middleware/csrf.js`):** State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) verify `Origin`, `Referer` fallback, and `Sec-Fetch-Site`. Cookie-authenticated mutations require matching `x-csrf-token` header and `vortex_csrf_token` cookie containing an HMAC-SHA256 signature bound to the user's active JWT session (`24`-char SHA-256 session prefix, or `anon` before login). Tokens rotate cleanly on login and register.
+- **Profile Privacy & Upload Hardening:** `verifyImageSignature` validates raw JPEG/PNG/GIF/WEBP magic bytes (plus PNG `IHDR` / WEBP `VP8` chunk headers), explicitly blocks SVG/XML/HTML payloads, and limits uploads to `5MB`. Private profiles/photos are stripped via `sanitizeUserForViewer` before JSON responses or socket broadcasts.
+
+### Rate-Limiting Architecture
+
+All HTTP 429 and Socket.IO `RATE_LIMITED` responses return `Retry-After` / `retryAfter` wait seconds (`DISABLED` only when `DISABLE_RATE_LIMIT === "true"`).
+
+| Scope | Identifier | Limit | Window | Backing Store |
+| :--- | :--- | :--- | :--- | :--- |
+| Global API (`/api/*`) | Client IP | `500` requests | `15m` | In-memory |
+| Register (`POST /user/register`) | Client IP | `5` requests | `1h` | In-memory |
+| Login (`POST /user/login`) | Username + IP | `5` failed attempts | `15m` | MongoDB TTL (`RateLimitBucket`) |
+| Login (`POST /user/login`) | Client IP | `30` failed attempts | `15m` | MongoDB TTL (`RateLimitBucket`) |
+| Login (`POST /user/login`) | Username | `15` failed attempts | `15m` | MongoDB TTL (`RateLimitBucket`) |
+| User search (`GET /user`) | User ID | `60` requests | `1m` | In-memory |
+| Avatar upload (`POST /user/profile-photo`) | User ID | `5` uploads | `1h` | In-memory |
+| Message history & pending deliveries | User ID | `60` requests | `1m` | In-memory |
+| Send new unique message (`POST /message/send/:id`) | User ID | `60` messages | `1m` | In-memory (retries exempt) |
+| Message reactions (REST + Socket shared) | User ID | `30` actions | `1m` | In-memory |
+| Group creation (`POST /group`) | User ID | `5` groups | `1h` | In-memory |
+| Group management (`PUT`/`POST`/`DELETE`) | User ID | `30` requests | `1m` | In-memory |
+| Socket handshake connections | IP & User ID | `30` connects | `1m` | In-memory |
+| Socket `typing` / `stopTyping` | User ID | `20` events | `1m` | In-memory |
+| Socket `markDelivered` / `markRead` | User ID | `60` events each | `1m` | In-memory |
+| Socket `joinConversation` / `leaveConversation` | User ID | `30` events | `1m` | In-memory |
+| Socket `getOnlineUsers` | User ID | `10` requests | `1m` | In-memory |
+
+---
+
+## Database Design
+
+Vortex stores data across three primary domain collections plus two TTL-indexed security collections (with the legacy unbounded `Conversation.messages` array completely removed):
+
+### Domain Schemas
+1. **User (`Backend/models/userModel.js`):** `fullName`, `userName` (unique lowercase), `password`, `profilePhoto`, `profilePhotoPublicId`, `profilePhotoVisibility` (`PRIVATE` | `PUBLIC`), `profileVisibility` (`PRIVATE` | `PUBLIC`), `gender` (`male` | `female` | `other`), `tokenVersion` (`Number`, default `0`), timestamps. Index: `{ profileVisibility: 1 }`.
+2. **Conversation (`Backend/models/conversationModel.js`):** `type` (`DIRECT` | `GROUP`), `directKey` (unique sparse), `participants` (`[ObjectId]`), `participantsMeta` (`[{ user, role: GROUP_ADMIN | GROUP_MEMBER, joinedAt, lastReadAt }]`), `groupName`, `groupDescription`, `groupPhoto`, `groupPhotoPublicId`, `createdBy`, `lastMessage` (`ObjectId`), `lastMessageCreatedAt` (`Date`), timestamps. Indexes: `{ participants: 1 }`, `{ participants: 1, type: 1, updatedAt: -1 }`, `{ updatedAt: -1 }`.
+3. **Message (`Backend/models/messageModel.js`):** `conversationId`, `senderId`, `receiverId`, `recipientIds` (`[ObjectId]` snapshot), `message`, `messageType` (`text` | `image` | `system`), `status` (`SENT` | `DELIVERED` | `READ`), `deliveryMetadata`, `readMetadata`, `reactions`, `idempotencyKey`, timestamps. Indexes: `{ conversationId: 1, createdAt: -1, _id: -1 }`, `{ conversationId: 1, senderId: 1 }`, `{ receiverId: 1, status: 1 }`, `{ recipientIds: 1, status: 1 }`, `{ senderId: 1, createdAt: -1 }`, and unique partial `{ senderId: 1, idempotencyKey: 1 }` (`partialFilterExpression: { idempotencyKey: { $type: "string" } }`).
+
+### Security TTL Collections
+4. **RateLimitBucket (`Backend/models/rateLimitModel.js`):** Unique `key`, `count`, TTL-indexed `expiresAt`.
+5. **RevokedSession (`Backend/models/revokedSessionModel.js`):** Unique `sid`, `userId`, TTL-indexed `expiresAt`.
+
+---
+
+## REST API Reference
+
+### Operational & CSRF Endpoints
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/api/live` | Process liveness check (returns `200`) |
+| `GET` | `/api/health`, `/api/ready` | Database readiness check (`200` when connected, `503` when disconnected) |
+| `GET` | `/api/v1/csrf-token` | Issues/returns session-bound CSRF token (`vortex_csrf_token` + JSON body) |
+
+All `/api/v1/*` routes fail fast with `503 SERVICE_UNAVAILABLE` when MongoDB is disconnected and enforce CSRF protection on mutating methods.
+
+### User & Authentication Endpoints (`/api/v1/user`)
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/user/register` | Public | Register account (`8–72` byte password), set cookies & CSRF token |
+| `POST` | `/api/v1/user/login` | Public | Login with Mongo-backed failure throttling, set cookies & CSRF token |
+| `POST` | `/api/v1/user/logout` | Cookie / Token | Revoke `sid`, disconnect matching sockets, clear auth & CSRF cookies |
+| `GET` | `/api/v1/user/profile` | Required | Get authenticated user profile |
+| `GET` | `/api/v1/user` | Required | Search/list users (`search`, `page`, `limit`) respecting `profileVisibility` |
+| `POST` | `/api/v1/user/profile-photo` | Required | Upload avatar (`image`, max 5MB, magic-byte validated) to Cloudinary |
+| `DELETE` | `/api/v1/user/profile-photo` | Required | Delete custom avatar and reset to local default avatar |
+| `PUT` | `/api/v1/user/profile-visibility` | Required | Update `profileVisibility` (`PRIVATE` / `PUBLIC`) |
+| `PUT` | `/api/v1/user/profile-photo/visibility` | Required | Update `profilePhotoVisibility` (`PRIVATE` / `PUBLIC`) |
+
+### Messaging Endpoints (`/api/v1/message`)
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/message/send/:id` | Required | Send message to user ID or group conversation ID (idempotent) |
+| `GET` | `/api/v1/message/:id` | Required | Fetch messages (`?limit=50`, backward `?cursor=`, or forward `?afterCursor=`) |
+| `GET` | `/api/v1/message/pending/deliveries` | Required | List up to 200 undelivered incoming messages for explicit delivery ack |
+| `POST` | `/api/v1/message/delivered` | Required | HTTP delivery acknowledgement (`{ messageIds }`) |
+| `POST` | `/api/v1/message/read` | Required | HTTP read acknowledgement (`{ conversationId }` or `{ messageIds }`) |
+| `POST` | `/api/v1/message/:id/react` | Required | Set user reaction (`{ emoji }`) |
+| `DELETE` | `/api/v1/message/:id/react` | Required | Clear current user's reaction |
+
+### Group Endpoints (`/api/v1/group`)
+| Method | Endpoint | Role | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/group/conversations` | Member | List user conversations with unread counts and latest previews |
+| `POST` | `/api/v1/group` | Any Auth | Create group (creator assigned `GROUP_ADMIN`, up to `MAX_GROUP_SIZE`) |
+| `GET` | `/api/v1/group/:id` | Member | Get populated group details sanitized for the viewer |
+| `PUT` | `/api/v1/group/:id` | Admin | Update `groupName`, `groupDescription`, or `groupPhoto` |
+| `POST` | `/api/v1/group/:id/members` | Admin | Add members up to `MAX_GROUP_SIZE` |
+| `DELETE` | `/api/v1/group/:id/members/:userId` | Admin | Remove member and evict sockets from group room |
+| `PUT` | `/api/v1/group/:id/members/:userId/role` | Admin | Update role (blocks last-admin demotion) |
+| `POST` | `/api/v1/group/:id/leave` | Member | Leave group (auto-promotes replacement admin or deletes empty group) |
+
+---
+
+## Socket.IO Events
+
+### Client to Server
+| Event | Payload | Purpose |
+| :--- | :--- | :--- |
+| `getOnlineUsers` | — | Request active online user IDs |
+| `joinConversation` | `conversationId` | Verify membership and join `conversation:<id>` room |
+| `leaveConversation` | `conversationId` | Leave `conversation:<id>` room |
+| `typing` | `{ conversationId?, receiverId? }` | Notify direct recipient or group conversation room |
+| `stopTyping` | `{ conversationId?, receiverId? }` | Clear typing state in direct/group room |
+| `markDelivered` | `{ messageIds }` | Record explicit client delivery receipts (max 100 per payload) |
+| `markRead` | `{ conversationId?, messageIds? }` | Record read (and implicit delivery) receipts |
+| `addReaction` | `{ messageId, emoji }` | Set/update sender's reaction |
+| `removeReaction` | `{ messageId }` | Remove sender's reaction |
+
+### Server to Client
+| Event | Payload | Purpose |
+| :--- | :--- | :--- |
+| `getOnlineUsers` | `[userId]` | Connected user IDs |
+| `newMessage` | `Message` | Broadcast newly persisted message |
+| `messagesDelivered` | `{ conversationId, messageIds, deliveredTo, deliveredAt, statusUpdates }` | Update sender receipt state & delivery metadata |
+| `messagesRead` | `{ conversationId, messageIds, readBy, readAt, statusUpdates }` | Update sender receipt state & read metadata |
+| `conversationRead` | `{ conversationId }` | Sync unread badge clearing across reader's own open tabs |
+| `userTyping` / `userStoppedTyping` | `{ userId, conversationId? }` | Update live typing UI |
+| `reactionUpdated` | `{ messageId, conversationId, reactions }` | Synchronize message reaction list |
+| `groupCreated` / `groupUpdated` | `Conversation` | Synchronize group metadata |
+| `groupMemberAdded` | `{ group, addedMembers }` | Notify participants of newly added members |
+| `groupMemberRemoved` | `{ group, removedUserId }` | Notify remaining participants |
+| `groupRoleUpdated` | `{ group, userId, newRole }` | Synchronize role promotions/demotions |
+| `removedFromGroup` | `{ groupId }` | Evict removed user's UI & selection |
+| `auth_expired` | `{ code, message }` | Force logout when session revoked or JWT expired |
+| `app_error` / `error` | `{ code, message, retryAfter? }` | Report socket rate limits or validation failures |
+
+---
+
+## Getting Started
+
+### Prerequisites
+- Node.js (v18+ recommended)
+- MongoDB (Atlas or local MongoDB Server)
+- Cloudinary account (optional; only required if uploading custom profile pictures)
+
+### 1. Clone the repository
+```bash
+git clone https://github.com/cheyan07/Vortex-Chat-Application.git
+cd Vortex-Chat-Application
+```
+
+### 2. Backend Setup
+Create `Backend/.env` using `Backend/.env.example`:
+>>>>>>> b187e89 (Improve message reliability, concurrency, session security and rate limiting)
 ```env
 PORT=8080
 NODE_ENV=development
 
 CLIENT_URL=http://localhost:3000
+<<<<<<< HEAD
 
 MONGO_URI=mongodb+srv://<username>:<password>@<cluster>/vortex
 
@@ -827,6 +1134,61 @@ The Vite development server is configured to run at:
 ```text
 http://localhost:3000
 ```
+=======
+MONGO_URI=mongodb+srv://<username>:<password>@cluster0.example.mongodb.net/vortex?retryWrites=true&w=majority
+JWT_SECRET_KEY=replace_with_a_secure_random_256bit_secret_min_32_characters_long
+# Optional: MAX_GROUP_SIZE=100
+# Optional Cloudinary credentials for avatar uploads
+```
+
+Install dependencies, run the idempotent schema migration if upgrading legacy records, and start the backend:
+```bash
+cd Backend
+npm install
+npm run migrate
+npm run dev
+```
+
+The schema migration (`Backend/scripts/migrateSchemas.js`) idempotently adds `tokenVersion`, normalizes legacy `tinyurl.com` avatar URLs to local `/default_*.jpg` paths, removes legacy `Conversation.messages` arrays, and backfills `lastMessage`, `lastMessageCreatedAt`, and `Message.recipientIds` safely.
+
+### 3. Frontend Setup
+Create `frontend/.env` using `frontend/.env.example`:
+```env
+VITE_API_URL=http://localhost:8080
+```
+
+Install dependencies and start Vite on port `3000` (configured in `frontend/vite.config.mjs` with `/api` and `/socket.io` dev proxies to `localhost:8080`):
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Other frontend commands:
+- `npm run build` — generates production static assets in `frontend/dist`
+- `npm run preview` — previews the production bundle locally on port `3000`
+- `npm run lint` — runs ESLint across `frontend/`
+
+---
+
+## Deployment
+
+Vortex supports separate frontend and backend hosting:
+
+1. **Backend (Render):**
+   - Root directory: `Backend`
+   - Build command: `npm install`
+   - Start command: `npm start`
+   - Set `NODE_ENV=production`, `MONGO_URI`, a strong >= 32-char `JWT_SECRET_KEY`, Cloudinary keys (if used), and `CLIENT_URL` to the exact deployed frontend origin(s) (comma-separated, no trailing slash).
+2. **Frontend (Vercel):**
+   - Root directory: `frontend`
+   - Build command: `npm run build`, output directory: `dist`
+   - `frontend/vercel.json` rewrites all SPA routes to `/index.html`.
+   - Set `VITE_API_URL` to the exact HTTPS backend URL (no trailing slash).
+
+### Cross-Origin Cookie & CSRF Notes
+In `NODE_ENV=production`, auth and CSRF cookies use `SameSite=None; Secure` so browsers attach credentials from a Vercel origin to a Render API. Strict third-party cookie blocking in privacy browsers (such as Safari ITP on separate `*.vercel.app` and `*.onrender.com` public suffixes) can prevent cross-site cookies unless both apps share a parent custom domain (configured via `COOKIE_DOMAIN=.yourdomain.com`, e.g., `app.yourdomain.com` + `api.yourdomain.com`).
+>>>>>>> b187e89 (Improve message reliability, concurrency, session security and rate limiting)
 
 ### 8. Create a Production Build
 
@@ -840,6 +1202,7 @@ Vite generates the production frontend assets in the `dist` directory.
 
 ---
 
+<<<<<<< HEAD
 ## Deployment
 
 Vortex can be deployed using the following infrastructure.
@@ -989,11 +1352,19 @@ A shared cookie domain is not required merely because the services use different
 - Load testing and performance benchmarking.
 - Improved session lifecycle management.
 - Enhanced browser-level integration verification.
+=======
+## Current Limitations
+
+- **Single-Instance Scope:** Online presence (`userSocketMap`), revoked session fast-cache, and non-login rate-limit buckets are stored in Node.js process memory. Horizontal multi-instance scaling would require an external store (such as Redis) and a Socket.IO adapter.
+- **No Automated Permanent Test Suite in Repo:** Automated verification is executed out-of-band during validation rather than shipping permanent Jest/Vitest suites inside the repository.
+- **Cross-Origin Deployment Caveat:** Cross-domain cookie delivery between separate public-suffix hosts (`*.vercel.app` ↔ `*.onrender.com`) depends on end-user browser third-party cookie policies unless served under a shared parent domain.
+>>>>>>> b187e89 (Improve message reliability, concurrency, session security and rate limiting)
 
 ---
 
 ## Author
 
+<<<<<<< HEAD
 **Chetan Patil**
 
 Computer Engineering Undergraduate
@@ -1010,3 +1381,6 @@ Built with React, Vite, Node.js, MongoDB, and Socket.IO.
 If you find this project useful, consider giving the repository a star.
 
 </div>
+=======
+**Chetan Patil** — [@cheyan07](https://github.com/cheyan07)
+>>>>>>> b187e89 (Improve message reliability, concurrency, session security and rate limiting)

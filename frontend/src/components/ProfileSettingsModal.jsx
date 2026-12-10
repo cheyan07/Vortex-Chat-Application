@@ -4,7 +4,7 @@ import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
 import { updateAuthUserProfile } from "../redux/userSlice";
 import { getUserAvatar, getDefaultAvatar } from "../utils/avatar.js";
-import { API_URL } from "../utils/api";
+import { API_URL, formatApiError } from "../utils/api";
 import {
   LuCamera,
   LuUpload,
@@ -128,9 +128,7 @@ const ProfileSettingsModal = ({ isOpen, onClose }) => {
       const msg =
         err.code === "ECONNABORTED"
           ? "Profile photo upload timed out. Please try again."
-          : err.response?.data?.message ||
-            err.message ||
-            "Failed to upload photo";
+          : formatApiError(err, err.message || "Failed to upload photo");
       toast.error(msg);
     } finally {
       setLoading(false);
@@ -151,7 +149,7 @@ const ProfileSettingsModal = ({ isOpen, onClose }) => {
         applyAvatarUpdate(res.data);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to reset photo");
+      toast.error(formatApiError(err, "Failed to reset photo"));
     } finally {
       setLoading(false);
     }
@@ -181,7 +179,7 @@ const ProfileSettingsModal = ({ isOpen, onClose }) => {
       }
     } catch (err) {
       setVisibility(previousVisibility);
-      toast.error(err.response?.data?.message || "Failed to update visibility");
+      toast.error(formatApiError(err, "Failed to update visibility"));
     }
   };
 

@@ -1,7 +1,9 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import io from "socket.io-client";
-import { API_URL } from "../utils/api";
+import axios from "axios";
+import toast from "react-hot-toast";
+import { API_URL, isRequestCanceled, setCsrfToken } from "../utils/api";
 import {
   setOnlineUsers,
   addGroup,
@@ -13,8 +15,10 @@ import {
   setUserStoppedTyping,
   clearTypingUsers,
   incrementSyncVersion,
+  resetUserState,
 } from "../redux/userSlice";
 import {
+  setMessages,
   updateMessageDelivery,
   updateMessageRead,
   updateReactions,
@@ -33,6 +37,8 @@ export const SocketProvider = ({ children }) => {
 
   useEffect(() => {
     if (authUserId) {
+      let pendingSyncController = null;
+
       // Socket.IO authenticates strictly via the authenticated HTTP-only cookie
       const newSocket = io(API_URL, {
         withCredentials: true,
@@ -43,13 +49,41 @@ export const SocketProvider = ({ children }) => {
         reconnectionDelayMax: 5000,
       });
 
+      const syncPendingDeliveries = async () => {
+        pendingSyncController?.abort();
+        const controller = new AbortController();
+        pendingSyncController = controller;
+        try {
+          const res = await axios.get(
+            `${API_URL}/api/v1/message/pending/deliveries`,
+            { withCredentials: true, signal: controller.signal },
+          );
+          if (controller.signal.aborted) return;
+          const ids = (res.data?.messages || [])
+            .map((m) => m._id)
+            .filter(Boolean);
+          for (let i = 0; i < ids.length; i += 100) {
+            if (!newSocket.connected || controller.signal.aborted) break;
+            newSocket.emit("markDelivered", {
+              messageIds: ids.slice(i, i + 100),
+            });
+          }
+        } catch (err) {
+          if (!isRequestCanceled(err, controller.signal)) {
+            // Silently ignore transient offline fetch failures; next connect triggers resync
+          }
+        }
+      };
+
       const handleConnect = () => {
         dispatch(clearTypingUsers());
         newSocket.emit("getOnlineUsers");
         dispatch(incrementSyncVersion());
+        syncPendingDeliveries();
       };
 
       const handleDisconnect = () => {
+        pendingSyncController?.abort();
         dispatch(clearTypingUsers());
       };
 
@@ -61,6 +95,20 @@ export const SocketProvider = ({ children }) => {
         console.warn("Socket connection error:", err.message);
       });
 
+      newSocket.on("auth_expired", (payload) => {
+        setCsrfToken(null);
+        dispatch(resetUserState());
+        dispatch(setMessages(null));
+        toast.error(payload?.message || "Session expired, please login again.");
+        newSocket.close();
+      });
+
+      newSocket.on("app_error", (payload) => {
+        if (payload?.code === "RATE_LIMITED" && payload?.message) {
+          toast.error(payload.message);
+        }
+      });
+
       newSocket.on("getOnlineUsers", (onlineUsers) => {
         const normalized = Array.isArray(onlineUsers)
           ? onlineUsers.map((id) => (id ? id.toString() : "")).filter(Boolean)
@@ -68,12 +116,12 @@ export const SocketProvider = ({ children }) => {
         dispatch(setOnlineUsers(normalized));
       });
 
-      newSocket.on("messagesDelivered", ({ messageIds }) => {
-        dispatch(updateMessageDelivery({ messageIds }));
+      newSocket.on("messagesDelivered", (payload) => {
+        dispatch(updateMessageDelivery(payload));
       });
 
-      newSocket.on("messagesRead", ({ messageIds }) => {
-        dispatch(updateMessageRead({ messageIds }));
+      newSocket.on("messagesRead", (payload) => {
+        dispatch(updateMessageRead(payload));
       });
 
       newSocket.on(
@@ -137,6 +185,7 @@ export const SocketProvider = ({ children }) => {
       setSocket(newSocket);
 
       return () => {
+        pendingSyncController?.abort();
         newSocket.removeAllListeners();
         newSocket.close();
         setSocket(null);

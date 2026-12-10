@@ -120,4 +120,26 @@ export const isRequestCanceled = (error, signal) =>
     axios.isCancel(error) || error?.name === "CanceledError" || signal?.aborted,
   );
 
+export const formatApiError = (error, fallback = "Something went wrong") => {
+  const status = error?.response?.status;
+  const dataMsg = error?.response?.data?.message;
+
+  if (status === 429) {
+    const retryHeader =
+      error.response?.headers?.["retry-after"] ||
+      error.response?.data?.retryAfter;
+    const seconds = Number(retryHeader);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return `${dataMsg || "Too many requests."} Try again in ${seconds}s.`;
+    }
+    return dataMsg || "Too many requests. Please slow down.";
+  }
+
+  if (dataMsg) return dataMsg;
+  if (error?.message === "Network Error") {
+    return "Network error. Check your connection.";
+  }
+  return fallback;
+};
+
 export default axios;

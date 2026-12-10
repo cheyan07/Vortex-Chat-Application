@@ -4,7 +4,7 @@ import axios from "axios";
 import toast from "react-hot-toast";
 import { useDispatch } from "react-redux";
 import { setAuthUser } from "../redux/userSlice";
-import { API_URL, setCsrfToken } from "../utils/api";
+import { API_URL, formatApiError, setCsrfToken } from "../utils/api";
 
 const Login = () => {
   const navigate = useNavigate();
@@ -44,7 +44,7 @@ const Login = () => {
       });
       navigate("/");
     } catch (error) {
-      toast.error(error.response?.data?.message || "Something went wrong");
+      toast.error(formatApiError(error, "Something went wrong"));
     } finally {
       setLoading(false);
     }

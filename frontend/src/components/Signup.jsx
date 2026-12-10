@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 import toast from "react-hot-toast";
-import { API_URL } from "../utils/api";
+import { API_URL, formatApiError } from "../utils/api";
 
 const Signup = () => {
   const [user, setUser] = useState({
@@ -31,6 +31,12 @@ const Signup = () => {
     ) {
       return toast.error("All fields are required");
     }
+    if (user.password.length < 8) {
+      return toast.error("Password must be at least 8 characters");
+    }
+    if (new TextEncoder().encode(user.password).length > 72) {
+      return toast.error("Password must not exceed 72 bytes");
+    }
     if (user.password !== user.confirmPassword) {
       return toast.error("Passwords do not match");
     }
@@ -55,7 +61,7 @@ const Signup = () => {
         navigate("/login");
       }
     } catch (error) {
-      toast.error(error.response?.data?.message || "Something went wrong");
+      toast.error(formatApiError(error, "Something went wrong"));
     } finally {
       setLoading(false);
     }

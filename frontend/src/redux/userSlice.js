@@ -27,6 +27,27 @@ const getTypingTarget = (payload) => {
   };
 };
 
+// Monotonic preview guard so older synced messages never overwrite a newer sidebar preview
+const isNewerPreviewEvent = (
+  currentTimeIso,
+  currentMsgId,
+  incomingTimeIso,
+  incomingMsgId,
+) => {
+  if (!currentTimeIso) return true;
+  if (!incomingTimeIso) return false;
+  const currentMs = new Date(currentTimeIso).getTime();
+  const incomingMs = new Date(incomingTimeIso).getTime();
+  if (Number.isNaN(currentMs)) return true;
+  if (Number.isNaN(incomingMs)) return false;
+  if (incomingMs > currentMs) return true;
+  if (incomingMs < currentMs) return false;
+  if (incomingMsgId && currentMsgId) {
+    return String(incomingMsgId) >= String(currentMsgId);
+  }
+  return true;
+};
+
 const userSlice = createSlice({
   name: "user",
   initialState,
@@ -139,15 +160,31 @@ const userSlice = createSlice({
           incrementUnread && !isDuplicateEvent
             ? (current.unreadCount || 0) + 1
             : current.unreadCount || 0;
+        const incomingTime = lastMessageTime || new Date().toISOString();
+        const shouldUpdatePreview = isNewerPreviewEvent(
+          current.lastMessageTime,
+          current.lastMessageId,
+          incomingTime,
+          msgIdStr,
+        );
+
         const user = {
           ...current,
-          lastMessageTime: lastMessageTime || new Date().toISOString(),
           unreadCount: newUnreadCount,
-          ...(msgIdStr ? { lastMessageId: msgIdStr } : {}),
-          ...(lastMessage !== undefined ? { lastMessage } : {}),
+          ...(shouldUpdatePreview
+            ? {
+                lastMessageTime: incomingTime,
+                ...(msgIdStr ? { lastMessageId: msgIdStr } : {}),
+                ...(lastMessage !== undefined ? { lastMessage } : {}),
+              }
+            : {}),
         };
-        state.otherUsers.splice(index, 1);
-        state.otherUsers.unshift(user);
+        if (shouldUpdatePreview) {
+          state.otherUsers.splice(index, 1);
+          state.otherUsers.unshift(user);
+        } else {
+          state.otherUsers[index] = user;
+        }
       } else if (senderUser && senderUser._id) {
         const msgIdStr = messageId?.toString();
         state.otherUsers.unshift({
@@ -175,21 +212,42 @@ const userSlice = createSlice({
       if (index !== -1) {
         const current = state.groups[index];
         const msgIdStr = (messageId || lastMessage?._id)?.toString();
+        const currentMsgId =
+          current.lastMessageId || current.lastMessage?._id?.toString();
         const isDuplicateEvent = Boolean(
-          msgIdStr && current.lastMessage?._id?.toString() === msgIdStr,
+          msgIdStr && currentMsgId && currentMsgId === msgIdStr,
         );
         const newUnreadCount =
           incrementUnread && !isDuplicateEvent
             ? (current.unreadCount || 0) + 1
             : current.unreadCount || 0;
+        const currentPreviewTime =
+          current.lastMessage?.createdAt || current.updatedAt;
+        const incomingTime = lastMessageTime || new Date().toISOString();
+        const shouldUpdatePreview = isNewerPreviewEvent(
+          currentPreviewTime,
+          currentMsgId,
+          incomingTime,
+          msgIdStr,
+        );
+
         const group = {
           ...current,
-          updatedAt: lastMessageTime || new Date().toISOString(),
           unreadCount: newUnreadCount,
-          ...(lastMessage ? { lastMessage } : {}),
+          ...(shouldUpdatePreview
+            ? {
+                updatedAt: incomingTime,
+                ...(msgIdStr ? { lastMessageId: msgIdStr } : {}),
+                ...(lastMessage ? { lastMessage } : {}),
+              }
+            : {}),
         };
-        state.groups.splice(index, 1);
-        state.groups.unshift(group);
+        if (shouldUpdatePreview) {
+          state.groups.splice(index, 1);
+          state.groups.unshift(group);
+        } else {
+          state.groups[index] = group;
+        }
       }
     },
     incrementUnreadCount: (state, action) => {

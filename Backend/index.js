@@ -5,6 +5,7 @@ import helmet from "helmet";
 
 import { env, corsOriginHandler, getCookieOptions } from "./config/env.js";
 import connectDB, {
+  disconnectDB,
   isDatabaseConnected,
   getDatabaseState,
 } from "./config/database.js";
@@ -17,8 +18,10 @@ import {
 import userRoute from "./routes/userRoute.js";
 import messageRoute from "./routes/messageRoute.js";
 import groupRoute from "./routes/groupRoute.js";
-import { app, server } from "./socket/socket.js";
+import { app, io, server, cleanupAllSocketResources } from "./socket/socket.js";
 import { apiLimiter } from "./middleware/rateLimiter.js";
+import { stopRateLimitCleanup } from "./services/rateLimitService.js";
+import { stopSessionCleanup } from "./services/sessionService.js";
 
 // Trust reverse proxy headers (required for Render, Vercel, etc. and rate limiting)
 app.set("trust proxy", 1);
@@ -46,22 +49,40 @@ const corsOptions = {
     "X-XSRF-TOKEN",
     "x-xsrf-token",
   ],
-  exposedHeaders: ["Set-Cookie"],
+  exposedHeaders: [
+    "Set-Cookie",
+    "Retry-After",
+    "RateLimit-Limit",
+    "RateLimit-Remaining",
+    "RateLimit-Reset",
+  ],
 };
 
 app.use(cors(corsOptions));
 app.use(ensureCsrfCookie);
 app.use("/api", apiLimiter);
 
-app.get("/api/health", (req, res) => {
-  const dbReady = isDatabaseConnected();
+// Liveness endpoint returns 200 whenever the Node process is responsive
+app.get("/api/live", (req, res) => {
   res.status(200).json({
+    status: "alive",
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Readiness endpoint fails fast with 503 when MongoDB is disconnected
+const readinessHandler = (req, res) => {
+  const dbReady = isDatabaseConnected();
+  res.status(dbReady ? 200 : 503).json({
     status: dbReady ? "ok" : "degraded",
     database: dbReady ? "connected" : "disconnected",
     dbState: getDatabaseState(),
     timestamp: new Date().toISOString(),
   });
-});
+};
+
+app.get("/api/health", readinessHandler);
+app.get("/api/ready", readinessHandler);
 
 app.get("/api/v1/csrf-token", (req, res) => {
   const jwtToken = req.cookies?.token || null;
@@ -80,6 +101,7 @@ app.use("/api/v1", (req, res, next) => {
   if (!isDatabaseConnected()) {
     return res.status(503).json({
       success: false,
+      code: "SERVICE_UNAVAILABLE",
       message:
         "Database is temporarily unavailable. Check MongoDB connection and Atlas IP whitelist.",
     });
@@ -157,8 +179,39 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = env.PORT;
-
 const DB_RETRY_INTERVAL_MS = 15000;
+let dbRetryTimer = null;
+let isShuttingDown = false;
+
+export const shutdownServer = async (signal = "SIGTERM") => {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+
+  if (dbRetryTimer) {
+    clearInterval(dbRetryTimer);
+    dbRetryTimer = null;
+  }
+
+  stopRateLimitCleanup();
+  stopSessionCleanup();
+  cleanupAllSocketResources();
+
+  await new Promise((resolve) => {
+    io.close(() => {
+      if (server.listening) {
+        server.close(() => resolve());
+      } else {
+        resolve();
+      }
+    });
+    const forceTimer = setTimeout(resolve, 3000);
+    forceTimer.unref?.();
+  });
+
+  await disconnectDB().catch((err) => {
+    console.error(`Error disconnecting MongoDB on ${signal}:`, err.message);
+  });
+};
 
 const startServer = async () => {
   try {
@@ -169,19 +222,21 @@ const startServer = async () => {
         DB_RETRY_INTERVAL_MS / 1000
       }s...`,
     );
-    const retryTimer = setInterval(async () => {
-      if (isDatabaseConnected()) {
-        clearInterval(retryTimer);
+    dbRetryTimer = setInterval(async () => {
+      if (isShuttingDown || isDatabaseConnected()) {
+        clearInterval(dbRetryTimer);
+        dbRetryTimer = null;
         return;
       }
       try {
         await connectDB();
-        clearInterval(retryTimer);
+        clearInterval(dbRetryTimer);
+        dbRetryTimer = null;
       } catch {
         // Error details already logged in connectDB
       }
     }, DB_RETRY_INTERVAL_MS);
-    retryTimer.unref?.();
+    dbRetryTimer.unref?.();
   }
 
   server.listen(PORT, () => {
@@ -191,6 +246,12 @@ const startServer = async () => {
 
 if (process.env.NODE_ENV !== "test") {
   startServer();
+  process.on("SIGINT", () => {
+    shutdownServer("SIGINT").finally(() => process.exit(0));
+  });
+  process.on("SIGTERM", () => {
+    shutdownServer("SIGTERM").finally(() => process.exit(0));
+  });
 }
 
 export default app;

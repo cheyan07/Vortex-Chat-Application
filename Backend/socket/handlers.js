@@ -1,28 +1,96 @@
-import mongoose from "mongoose";
 import Conversation from "../models/conversationModel.js";
-import Message from "../models/messageModel.js";
-
-const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
+import { isDatabaseConnected } from "../config/database.js";
+import {
+  objectIdSchema,
+  socketTypingSchema,
+  receiptMarkDeliveredSchema,
+  receiptMarkReadSchema,
+  socketAddReactionSchema,
+  socketRemoveReactionSchema,
+} from "../middleware/validator.js";
+import { consumeSocketQuota } from "../services/rateLimitService.js";
+import { isSessionRevoked } from "../services/sessionService.js";
+import {
+  acknowledgeDelivery,
+  acknowledgeRead,
+} from "../services/receiptService.js";
+import { setReaction, clearReaction } from "../services/reactionService.js";
+import { getOnlineUsers } from "./socket.js";
 
 export const registerSocketHandlers = (io, socket) => {
   const currentUserId = socket.userId;
-  // Track active typing targets to clean up automatically on disconnect
+  // Track active typing targets per socket so disconnects clear stale indicators cleanly
   const activeTypingTargets = new Map();
 
-  const emitSocketError = (message) => {
-    socket.emit("app_error", { message });
-    socket.emit("error", { message });
+  const emitSocketError = ({
+    code = "SOCKET_ERROR",
+    message = "Request rejected",
+    retryAfter,
+  }) => {
+    const payload = {
+      code,
+      message,
+      ...(retryAfter !== undefined ? { retryAfter } : {}),
+    };
+    socket.emit("app_error", payload);
+    socket.emit("error", payload);
   };
 
-  const handleTypingEvent = async (data = {}, isTyping) => {
-    try {
-      const { conversationId, receiverId } = data || {};
-      if (!conversationId && !receiverId) return;
+  const ensureSocketAuthorizedAndReady = async (rateLimitKey = null) => {
+    if (socket.tokenExp && socket.tokenExp * 1000 <= Date.now()) {
+      socket.emit("auth_expired", {
+        code: "TOKEN_EXPIRED",
+        message: "Session expired, please login again.",
+      });
+      socket.disconnect(true);
+      return false;
+    }
 
+    if (socket.sessionId && (await isSessionRevoked(socket.sessionId))) {
+      socket.emit("auth_expired", {
+        code: "SESSION_REVOKED",
+        message: "Session has been logged out.",
+      });
+      socket.disconnect(true);
+      return false;
+    }
+
+    if (!isDatabaseConnected()) {
+      emitSocketError({
+        code: "SERVICE_UNAVAILABLE",
+        message: "Database is temporarily unavailable.",
+      });
+      return false;
+    }
+
+    if (rateLimitKey) {
+      const quota = consumeSocketQuota(rateLimitKey, currentUserId);
+      if (!quota.allowed) {
+        emitSocketError({
+          code: "RATE_LIMITED",
+          message: `Too many requests. Please wait ${quota.retryAfterSeconds}s.`,
+          retryAfter: quota.retryAfterSeconds,
+        });
+        return false;
+      }
+    }
+
+    return true;
+  };
+
+  const handleTypingEvent = async (rawData, isTyping) => {
+    try {
+      if (!(await ensureSocketAuthorizedAndReady("typing"))) return;
+
+      const parsed = socketTypingSchema.safeParse(rawData ?? {});
+      if (!parsed.success) {
+        return;
+      }
+      const { conversationId, receiverId } = parsed.data;
       const payload = { userId: currentUserId, conversationId };
       const eventName = isTyping ? "userTyping" : "userStoppedTyping";
 
-      if (conversationId && isValidObjectId(conversationId)) {
+      if (conversationId) {
         const isMember = await Conversation.exists({
           _id: conversationId,
           participants: currentUserId,
@@ -35,11 +103,7 @@ export const registerSocketHandlers = (io, socket) => {
           activeTypingTargets.delete(`conv:${conversationId}`);
         }
         socket.to(`conversation:${conversationId}`).emit(eventName, payload);
-      } else if (
-        receiverId &&
-        isValidObjectId(receiverId) &&
-        receiverId.toString() !== currentUserId
-      ) {
+      } else if (receiverId && receiverId !== currentUserId) {
         if (isTyping) {
           activeTypingTargets.set(`user:${receiverId}`, { receiverId });
         } else {
@@ -55,64 +119,98 @@ export const registerSocketHandlers = (io, socket) => {
     }
   };
 
-  const authorizeReactionTarget = async (messageId, unauthorizedMessage) => {
-    const message = await Message.findById(messageId);
-    if (!message) return null;
-
-    const conversation = await Conversation.findOne({
-      _id: message.conversationId,
-      participants: currentUserId,
-    });
-    if (!conversation) {
-      emitSocketError(unauthorizedMessage);
-      return null;
+  socket.on("getOnlineUsers", async () => {
+    try {
+      const quota = consumeSocketQuota("getOnlineUsers", currentUserId);
+      if (!quota.allowed) {
+        emitSocketError({
+          code: "RATE_LIMITED",
+          message: `Too many presence requests. Wait ${quota.retryAfterSeconds}s.`,
+          retryAfter: quota.retryAfterSeconds,
+        });
+        return;
+      }
+      socket.emit("getOnlineUsers", getOnlineUsers());
+    } catch (err) {
+      console.error("Error handling getOnlineUsers:", err);
     }
-    return { message, conversation };
-  };
-
-  const broadcastReactionUpdated = (conversation, message) => {
-    const payload = {
-      messageId: message._id,
-      conversationId: message.conversationId,
-      reactions: message.reactions,
-    };
-    let emitter = io.to(`conversation:${message.conversationId}`);
-    for (const participantId of conversation.participants) {
-      emitter = emitter.to(`user:${participantId.toString()}`);
-    }
-    emitter.emit("reactionUpdated", payload);
-  };
+  });
 
   socket.on("joinConversation", async (conversationId) => {
     try {
-      if (!conversationId || !isValidObjectId(conversationId)) return;
+      if (!(await ensureSocketAuthorizedAndReady("room"))) return;
 
-      const conversation = await Conversation.findOne({
-        _id: conversationId,
+      const parsed = objectIdSchema.safeParse(conversationId);
+      if (!parsed.success) {
+        emitSocketError({
+          code: "VALIDATION_ERROR",
+          message: "Invalid conversation ID",
+        });
+        return;
+      }
+      const cleanId = parsed.data;
+      const room = `conversation:${cleanId}`;
+
+      const isMemberBefore = await Conversation.exists({
+        _id: cleanId,
         participants: currentUserId,
       });
 
-      if (!conversation) {
-        emitSocketError("Unauthorized to join this conversation");
+      if (!isMemberBefore) {
+        socket.leave(room);
+        emitSocketError({
+          code: "FORBIDDEN",
+          message: "Unauthorized to join this conversation",
+        });
         return;
       }
 
-      socket.join(`conversation:${conversationId}`);
+      socket.join(room);
+
+      // Re-verify post-join so a concurrent member removal cannot be undone by an in-flight join
+      const isStillMember = await Conversation.exists({
+        _id: cleanId,
+        participants: currentUserId,
+      });
+      if (!isStillMember || !socket.connected) {
+        socket.leave(room);
+        emitSocketError({
+          code: "FORBIDDEN",
+          message: "Membership revoked before room join completed",
+        });
+      }
     } catch (err) {
       console.error("Error joining conversation room:", err);
+      emitSocketError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to join conversation",
+      });
     }
   });
 
   socket.on("leaveConversation", (conversationId) => {
-    if (conversationId) {
-      socket.leave(`conversation:${conversationId}`);
+    try {
+      const quota = consumeSocketQuota("room", currentUserId);
+      if (!quota.allowed) {
+        emitSocketError({
+          code: "RATE_LIMITED",
+          message: `Too many room operations. Wait ${quota.retryAfterSeconds}s.`,
+          retryAfter: quota.retryAfterSeconds,
+        });
+        return;
+      }
+      const parsed = objectIdSchema.safeParse(conversationId);
+      if (!parsed.success) return;
+      // Leave only the targeted conversation room; private user room and other chats remain joined
+      socket.leave(`conversation:${parsed.data}`);
+    } catch (err) {
+      console.error("Error leaving conversation room:", err);
     }
   });
 
   socket.on("typing", (data) => handleTypingEvent(data, true));
   socket.on("stopTyping", (data) => handleTypingEvent(data, false));
 
-  // Clear any stuck typing states when socket disconnects
   socket.on("disconnect", () => {
     for (const target of activeTypingTargets.values()) {
       const payload = {
@@ -132,274 +230,127 @@ export const registerSocketHandlers = (io, socket) => {
     activeTypingTargets.clear();
   });
 
-  socket.on("markDelivered", async (data = {}) => {
+  socket.on("markDelivered", async (rawData = {}) => {
     try {
-      const { messageIds } = data || {};
-      if (!messageIds || !Array.isArray(messageIds) || messageIds.length === 0)
-        return;
+      if (!(await ensureSocketAuthorizedAndReady("markDelivered"))) return;
 
-      const boundedIds = messageIds.slice(0, 100);
-      const validIds = boundedIds.filter(isValidObjectId);
-      if (validIds.length === 0) return;
-
-      const now = new Date();
-      const messagesToUpdate = await Message.find({
-        _id: { $in: validIds },
-        senderId: { $ne: currentUserId },
-        status: "SENT",
-      });
-
-      if (messagesToUpdate.length === 0) return;
-
-      // Verify user belongs to the conversations of these messages
-      const convIds = [
-        ...new Set(messagesToUpdate.map((m) => m.conversationId.toString())),
-      ];
-      const authorizedConvs = await Conversation.find({
-        _id: { $in: convIds },
-        participants: currentUserId,
-      }).select("_id");
-      const authorizedConvSet = new Set(
-        authorizedConvs.map((c) => c._id.toString()),
-      );
-
-      const authorizedMessages = messagesToUpdate.filter((msg) => {
-        if (!authorizedConvSet.has(msg.conversationId.toString())) return false;
-        // For direct messages, only the actual receiver can mark delivered
-        if (msg.receiverId && msg.receiverId.toString() !== currentUserId)
-          return false;
-        return true;
-      });
-      if (authorizedMessages.length === 0) return;
-
-      const updatedIds = authorizedMessages.map((m) => m._id);
-      const sendersToNotify = new Set(
-        authorizedMessages.map((m) => m.senderId.toString()),
-      );
-
-      await Promise.all([
-        Message.updateMany(
-          { _id: { $in: updatedIds }, status: "SENT" },
-          { $set: { status: "DELIVERED" } },
-        ),
-        Message.updateMany(
-          {
-            _id: { $in: updatedIds },
-            "deliveryMetadata.userId": { $ne: currentUserId },
-          },
-          {
-            $push: {
-              deliveryMetadata: { userId: currentUserId, deliveredAt: now },
-            },
-          },
-        ),
-      ]);
-
-      for (const senderId of sendersToNotify) {
-        io.to(`user:${senderId}`).emit("messagesDelivered", {
-          messageIds: updatedIds,
-          deliveredTo: currentUserId,
-          deliveredAt: now,
+      const parsed = receiptMarkDeliveredSchema.safeParse(rawData ?? {});
+      if (!parsed.success) {
+        emitSocketError({
+          code: "VALIDATION_ERROR",
+          message: "Invalid markDelivered payload",
         });
+        return;
       }
+
+      await acknowledgeDelivery({
+        io,
+        userId: currentUserId,
+        messageIds: parsed.data.messageIds,
+      });
     } catch (err) {
       console.error("Error marking messages as delivered:", err);
+      emitSocketError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to record delivery acknowledgement",
+      });
     }
   });
 
-  socket.on("markRead", async (data = {}) => {
+  socket.on("markRead", async (rawData = {}) => {
     try {
-      const { conversationId, messageIds } = data || {};
-      const now = new Date();
-      const query = {
-        senderId: { $ne: currentUserId },
-        $or: [
-          { status: { $ne: "READ" } },
-          { "readMetadata.userId": { $ne: currentUserId } },
-        ],
-      };
+      if (!(await ensureSocketAuthorizedAndReady("markRead"))) return;
 
-      if (conversationId && isValidObjectId(conversationId)) {
-        const isMember = await Conversation.exists({
-          _id: conversationId,
-          participants: currentUserId,
+      const parsed = receiptMarkReadSchema.safeParse(rawData ?? {});
+      if (!parsed.success) {
+        emitSocketError({
+          code: "VALIDATION_ERROR",
+          message: "Invalid markRead payload",
         });
-        if (!isMember) return;
-        query.conversationId = conversationId;
-      } else if (
-        messageIds &&
-        Array.isArray(messageIds) &&
-        messageIds.length > 0
-      ) {
-        const boundedIds = messageIds.slice(0, 100);
-        const validIds = boundedIds.filter(isValidObjectId);
-        if (validIds.length === 0) return;
-        query._id = { $in: validIds };
-      } else {
         return;
       }
 
-      const unreadMessages = await Message.find(query);
-      if (unreadMessages.length === 0) return;
-
-      const convIds = [
-        ...new Set(unreadMessages.map((m) => m.conversationId.toString())),
-      ];
-      const authorizedConvs = await Conversation.find({
-        _id: { $in: convIds },
-        participants: currentUserId,
-      }).select("_id type");
-      const authorizedConvMap = new Map(
-        authorizedConvs.map((c) => [c._id.toString(), c.type]),
-      );
-
-      const authorizedMessages = unreadMessages.filter((msg) => {
-        const convType = authorizedConvMap.get(msg.conversationId.toString());
-        if (!convType) return false;
-        if (msg.receiverId && msg.receiverId.toString() !== currentUserId)
-          return false;
-        const alreadyReadByUser = msg.readMetadata?.some(
-          (r) => r.userId?.toString() === currentUserId,
-        );
-        if (convType === "GROUP") {
-          return !alreadyReadByUser;
-        }
-        return msg.status !== "READ" || !alreadyReadByUser;
+      await acknowledgeRead({
+        io,
+        userId: currentUserId,
+        conversationId: parsed.data.conversationId || null,
+        messageIds: parsed.data.messageIds || null,
       });
-      if (authorizedMessages.length === 0) return;
-
-      const updatedIds = authorizedMessages.map((m) => m._id);
-      const targetConvId =
-        conversationId || authorizedMessages[0].conversationId.toString();
-      const sendersToNotify = new Set(
-        authorizedMessages.map((m) => m.senderId.toString()),
-      );
-
-      await Promise.all([
-        Message.updateMany(
-          { _id: { $in: updatedIds }, status: { $ne: "READ" } },
-          { $set: { status: "READ" } },
-        ),
-        Message.updateMany(
-          {
-            _id: { $in: updatedIds },
-            "readMetadata.userId": { $ne: currentUserId },
-          },
-          { $push: { readMetadata: { userId: currentUserId, readAt: now } } },
-        ),
-        Message.updateMany(
-          {
-            _id: { $in: updatedIds },
-            "deliveryMetadata.userId": { $ne: currentUserId },
-          },
-          {
-            $push: {
-              deliveryMetadata: { userId: currentUserId, deliveredAt: now },
-            },
-          },
-        ),
-      ]);
-
-      for (const senderId of sendersToNotify) {
-        io.to(`user:${senderId}`).emit("messagesRead", {
-          messageIds: updatedIds,
-          conversationId: targetConvId,
-          readBy: currentUserId,
-          readAt: now,
-        });
-      }
-
-      if (targetConvId) {
-        const convType =
-          authorizedConvMap.get(targetConvId.toString()) || "DIRECT";
-        const partnerId =
-          convType === "DIRECT"
-            ? authorizedMessages[0]?.senderId?.toString()
-            : undefined;
-        const readPayload = {
-          conversationId: targetConvId,
-          conversationType: convType,
-          targetId: partnerId,
-          readBy: currentUserId,
-          readAt: now,
-          messageIds: updatedIds,
-        };
-        socket
-          .to(`conversation:${targetConvId}`)
-          .emit("conversationRead", readPayload);
-        // Sync unread badge clearing across reader's other tabs
-        io.to(`user:${currentUserId}`).emit("conversationRead", readPayload);
-      }
     } catch (err) {
       console.error("Error marking messages as read:", err);
+      emitSocketError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to record read acknowledgement",
+      });
     }
   });
 
-  socket.on("addReaction", async (data = {}) => {
+  socket.on("addReaction", async (rawData = {}) => {
     try {
-      const { messageId, emoji } = data || {};
-      if (
-        !messageId ||
-        !isValidObjectId(messageId) ||
-        !emoji ||
-        typeof emoji !== "string" ||
-        emoji.length > 16
-      ) {
+      if (!(await ensureSocketAuthorizedAndReady("reaction"))) return;
+
+      const parsed = socketAddReactionSchema.safeParse(rawData ?? {});
+      if (!parsed.success) {
+        emitSocketError({
+          code: "VALIDATION_ERROR",
+          message: "Invalid addReaction payload",
+        });
         return;
       }
 
-      const target = await authorizeReactionTarget(
-        messageId,
-        "Unauthorized to react to this message",
-      );
-      if (!target) return;
-      const { message, conversation } = target;
-
-      const existingReactionIndex = message.reactions.findIndex(
-        (r) => r.userId?.toString() === currentUserId,
-      );
-
-      if (existingReactionIndex > -1) {
-        if (message.reactions[existingReactionIndex].emoji === emoji) {
-          message.reactions.splice(existingReactionIndex, 1);
-        } else {
-          message.reactions[existingReactionIndex].emoji = emoji;
-          message.reactions[existingReactionIndex].createdAt = new Date();
-        }
-      } else {
-        message.reactions.push({
-          userId: currentUserId,
-          emoji,
-          createdAt: new Date(),
-        });
-      }
-
-      await message.save();
-      broadcastReactionUpdated(conversation, message);
+      await setReaction({
+        io,
+        messageId: parsed.data.messageId,
+        userId: currentUserId,
+        emoji: parsed.data.emoji,
+      });
     } catch (err) {
+      if (err?.statusCode) {
+        emitSocketError({
+          code: err.statusCode === 403 ? "FORBIDDEN" : "VALIDATION_ERROR",
+          message: err.message,
+        });
+        return;
+      }
       console.error("Error handling addReaction event:", err);
+      emitSocketError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to update reaction",
+      });
     }
   });
 
-  socket.on("removeReaction", async (data = {}) => {
+  socket.on("removeReaction", async (rawData = {}) => {
     try {
-      const { messageId } = data || {};
-      if (!messageId || !isValidObjectId(messageId)) return;
+      if (!(await ensureSocketAuthorizedAndReady("reaction"))) return;
 
-      const target = await authorizeReactionTarget(
-        messageId,
-        "Unauthorized to modify reactions on this message",
-      );
-      if (!target) return;
-      const { message, conversation } = target;
+      const parsed = socketRemoveReactionSchema.safeParse(rawData ?? {});
+      if (!parsed.success) {
+        emitSocketError({
+          code: "VALIDATION_ERROR",
+          message: "Invalid removeReaction payload",
+        });
+        return;
+      }
 
-      message.reactions = message.reactions.filter(
-        (r) => r.userId?.toString() !== currentUserId,
-      );
-      await message.save();
-      broadcastReactionUpdated(conversation, message);
+      await clearReaction({
+        io,
+        messageId: parsed.data.messageId,
+        userId: currentUserId,
+      });
     } catch (err) {
+      if (err?.statusCode) {
+        emitSocketError({
+          code: err.statusCode === 403 ? "FORBIDDEN" : "VALIDATION_ERROR",
+          message: err.message,
+        });
+        return;
+      }
       console.error("Error removing reaction:", err);
+      emitSocketError({
+        code: "INTERNAL_ERROR",
+        message: "Failed to remove reaction",
+      });
     }
   });
 };

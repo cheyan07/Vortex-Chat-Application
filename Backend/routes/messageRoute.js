@@ -4,17 +4,46 @@ import {
   sendMessage,
   addReaction,
   removeReaction,
+  getPendingDeliveries,
+  markMessagesDeliveredHttp,
+  markMessagesReadHttp,
 } from "../controllers/messageController.js";
 import isAuthenticated from "../middleware/isAuthenticated.js";
+import {
+  reactionLimiter,
+  messageHistoryLimiter,
+} from "../middleware/rateLimiter.js";
 import {
   validate,
   sendMessageSchema,
   reactionSchema,
   messageQuerySchema,
+  receiptMarkDeliveredSchema,
+  receiptMarkReadSchema,
   validateObjectIdParam,
 } from "../middleware/validator.js";
 
 const router = express.Router();
+
+router
+  .route("/pending/deliveries")
+  .get(isAuthenticated, messageHistoryLimiter, getPendingDeliveries);
+
+router
+  .route("/delivered")
+  .post(
+    isAuthenticated,
+    validate({ body: receiptMarkDeliveredSchema }),
+    markMessagesDeliveredHttp,
+  );
+
+router
+  .route("/read")
+  .post(
+    isAuthenticated,
+    validate({ body: receiptMarkReadSchema }),
+    markMessagesReadHttp,
+  );
 
 router
   .route("/send/:id")
@@ -29,6 +58,7 @@ router
   .route("/:id")
   .get(
     isAuthenticated,
+    messageHistoryLimiter,
     validateObjectIdParam("id"),
     validate({ query: messageQuerySchema }),
     getMessage,
@@ -38,10 +68,16 @@ router
   .route("/:id/react")
   .post(
     isAuthenticated,
+    reactionLimiter,
     validateObjectIdParam("id"),
     validate({ body: reactionSchema }),
     addReaction,
   )
-  .delete(isAuthenticated, validateObjectIdParam("id"), removeReaction);
+  .delete(
+    isAuthenticated,
+    reactionLimiter,
+    validateObjectIdParam("id"),
+    removeReaction,
+  );
 
 export default router;

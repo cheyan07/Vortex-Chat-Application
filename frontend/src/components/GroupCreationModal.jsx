@@ -4,7 +4,7 @@ import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
 import { addGroup, setSelectedUser } from "../redux/userSlice";
 import { getUserAvatar, getDefaultAvatar } from "../utils/avatar.js";
-import { API_URL } from "../utils/api";
+import { API_URL, formatApiError } from "../utils/api";
 
 const GroupCreationModal = ({ isOpen, onClose }) => {
   const [groupName, setGroupName] = useState("");
@@ -55,7 +55,7 @@ const GroupCreationModal = ({ isOpen, onClose }) => {
         setSelectedMemberIds([]);
       }
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to create group");
+      toast.error(formatApiError(error, "Failed to create group"));
     } finally {
       setLoading(false);
     }

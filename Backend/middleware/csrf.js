@@ -131,7 +131,9 @@ export const csrfProtection = (req, res, next) => {
   }
 
   // 4. Exempt public onboarding routes that establish initial session
-  const requestPath = (req.originalUrl || req.path || "").split("?")[0];
+  const requestPath = (req.originalUrl || req.path || "")
+    .split("?")[0]
+    .replace(/\/+$/, "");
   if (AUTH_ENTRYPOINT_PATHS.has(requestPath)) {
     return next();
   }

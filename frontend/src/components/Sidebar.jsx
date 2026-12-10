@@ -12,7 +12,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { resetUserState, setSelectedUser } from "../redux/userSlice";
 import { setMessages } from "../redux/messageSlice";
 import { getUserAvatar, getDefaultAvatar } from "../utils/avatar.js";
-import { API_URL, setCsrfToken } from "../utils/api.js";
+import { API_URL, formatApiError, setCsrfToken } from "../utils/api.js";
 
 const Sidebar = () => {
   const [search, setSearch] = useState("");
@@ -86,8 +86,12 @@ const Sidebar = () => {
           } else {
             toast.error("User not found!");
           }
-        } catch {
-          toast.error("User not found!");
+        } catch (err) {
+          toast.error(
+            err?.response?.status === 429
+              ? formatApiError(err)
+              : "User not found!",
+          );
         }
       }
     }

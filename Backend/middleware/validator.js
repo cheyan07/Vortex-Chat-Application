@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 const objectIdRegex = /^[0-9a-fA-F]{24}$/;
+const idempotencyKeyRegex = /^[a-zA-Z0-9_-]{8,100}$/;
 
 const requiredString = (label) => ({
   error: (iss) =>
@@ -10,6 +11,12 @@ const requiredString = (label) => ({
 export const objectIdSchema = z
   .string({ error: "Invalid ObjectId format" })
   .regex(objectIdRegex, "Invalid ObjectId format");
+
+const emojiStringSchema = z
+  .string(requiredString("Emoji"))
+  .trim()
+  .min(1, "Emoji cannot be empty")
+  .max(16, "Invalid emoji length");
 
 export const registerSchema = z
   .object({
@@ -29,8 +36,12 @@ export const registerSchema = z
       ),
     password: z
       .string(requiredString("Password"))
-      .min(6, "Password must be at least 6 characters")
-      .max(100, "Password is too long"),
+      .min(8, "Password must be at least 8 characters")
+      .max(72, "Password cannot exceed 72 characters")
+      .refine(
+        (val) => Buffer.byteLength(val, "utf8") <= 72,
+        "Password must not exceed 72 bytes",
+      ),
     confirmPassword: z.string(requiredString("Confirm password")),
     gender: z.enum(["male", "female", "other"], {
       error: "Gender must be male, female, or other",
@@ -45,8 +56,12 @@ export const loginSchema = z.object({
   userName: z
     .string(requiredString("Username"))
     .trim()
-    .min(1, "Username is required"),
-  password: z.string(requiredString("Password")).min(1, "Password is required"),
+    .min(1, "Username is required")
+    .max(60, "Username is too long"),
+  password: z
+    .string(requiredString("Password"))
+    .min(1, "Password is required")
+    .max(128, "Password is too long"),
 });
 
 export const sendMessageSchema = z.object({
@@ -55,15 +70,47 @@ export const sendMessageSchema = z.object({
     .trim()
     .min(1, "Message cannot be empty")
     .max(5000, "Message cannot exceed 5000 characters"),
-  idempotencyKey: z.string().max(100).optional(),
+  idempotencyKey: z
+    .string()
+    .trim()
+    .regex(
+      idempotencyKeyRegex,
+      "Idempotency key must be 8-100 alphanumeric, underscore, or hyphen characters",
+    )
+    .optional(),
 });
 
 export const reactionSchema = z.object({
-  emoji: z
-    .string(requiredString("Emoji"))
-    .trim()
-    .min(1, "Emoji cannot be empty")
-    .max(10, "Invalid emoji length"),
+  emoji: emojiStringSchema,
+});
+
+export const receiptMarkDeliveredSchema = z.object({
+  messageIds: z.array(objectIdSchema).min(1).max(100),
+});
+
+export const receiptMarkReadSchema = z
+  .object({
+    conversationId: objectIdSchema.optional(),
+    messageIds: z.array(objectIdSchema).min(1).max(100).optional(),
+  })
+  .refine((d) => Boolean(d.conversationId || d.messageIds?.length), {
+    message: "conversationId or messageIds is required",
+  });
+
+export const socketTypingSchema = z
+  .object({
+    conversationId: objectIdSchema.optional(),
+    receiverId: objectIdSchema.optional(),
+  })
+  .refine((d) => Boolean(d.conversationId || d.receiverId));
+
+export const socketAddReactionSchema = z.object({
+  messageId: objectIdSchema,
+  emoji: emojiStringSchema,
+});
+
+export const socketRemoveReactionSchema = z.object({
+  messageId: objectIdSchema,
 });
 
 const safeHttpUrlSchema = z
@@ -82,7 +129,8 @@ export const createGroupSchema = z.object({
     .array(objectIdSchema, {
       error: "Members must be an array of valid user IDs",
     })
-    .min(1, "Group must have at least one additional member"),
+    .min(1, "Group must have at least one additional member")
+    .max(100, "Too many initial members"),
   groupPhoto: z.union([safeHttpUrlSchema, z.literal("")]).optional(),
 });
 
@@ -97,7 +145,8 @@ export const addMembersSchema = z.object({
     .array(objectIdSchema, {
       error: "Members must be an array of valid user IDs",
     })
-    .min(1, "Members array is required and must not be empty"),
+    .min(1, "Members array is required and must not be empty")
+    .max(100, "Cannot add more than 100 members in one request"),
 });
 
 export const updateMemberRoleSchema = z.object({
@@ -122,12 +171,13 @@ const optionalPositiveInt = (label) =>
 export const paginationQuerySchema = z.object({
   page: optionalPositiveInt("Page"),
   limit: optionalPositiveInt("Limit"),
-  cursor: z.string().optional(),
-  search: z.string().trim().optional(),
+  cursor: z.string().max(64).optional(),
+  search: z.string().trim().max(100).optional(),
 });
 
 export const messageQuerySchema = z.object({
   cursor: objectIdSchema.optional(),
+  afterCursor: objectIdSchema.optional(),
   limit: optionalPositiveInt("Limit"),
 });
 

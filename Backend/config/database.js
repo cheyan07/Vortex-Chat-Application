@@ -24,6 +24,23 @@ export const isDatabaseConnected = () => mongoose.connection.readyState === 1;
 
 export const getDatabaseState = () => mongoose.connection.readyState;
 
+export const supportsTransactions = () => {
+  if (!isDatabaseConnected()) return false;
+  const topologyType =
+    mongoose.connection?.client?.topology?.description?.type || "";
+  return (
+    topologyType === "ReplicaSetWithPrimary" ||
+    topologyType === "ReplicaSetNoPrimary" ||
+    topologyType === "Sharded"
+  );
+};
+
+export const disconnectDB = async () => {
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect();
+  }
+};
+
 const connectDB = async () => {
   registerConnectionListeners();
 

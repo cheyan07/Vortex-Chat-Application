@@ -8,8 +8,20 @@ import { useDispatch, useSelector } from "react-redux";
 import { addMessage } from "../redux/messageSlice.js";
 import { moveUserToTop, moveGroupToTop } from "../redux/userSlice.js";
 import { useSocket } from "../context/SocketContext";
-import { API_URL } from "../utils/api";
+import { API_URL, formatApiError } from "../utils/api";
 import EmojiPicker from "./EmojiPicker";
+
+const TYPING_THROTTLE_MS = 1500;
+
+const createIdempotencyKey = () => {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+};
 
 const emitTypingEvent = (socket, event, chatId, chatIsGroup) => {
   if (!socket || !chatId) return;
@@ -28,22 +40,25 @@ const SendInput = () => {
   const dispatch = useDispatch();
   const socket = useSocket();
   const typingTimeoutRef = useRef(null);
+  const lastTypingEmitAtRef = useRef(0);
+  const isTypingActiveRef = useRef(false);
   const inputRef = useRef(null);
 
-  // Idempotency & per-chat draft preservation
-  const idempotencyKeyRef = useRef(null);
-  const pendingTextRef = useRef("");
+  // Per-conversation idempotency & draft maps (survives conversation switches cleanly)
   const draftsRef = useRef(new Map());
+  const retryStateRef = useRef(new Map());
   const prevChatIdRef = useRef(null);
+  const activeChatIdRef = useRef(null);
   const messageRef = useRef("");
   messageRef.current = message;
 
   const isGroup = selectedUser?.type === "GROUP";
 
-  // Preserve drafts per conversation and reset retry/typing state on chat switch
+  // Preserve drafts & failed-retry idempotency state independently per conversation
   useEffect(() => {
     const chatId = selectedUser?._id?.toString() || null;
     const chatIsGroup = selectedUser?.type === "GROUP";
+    activeChatIdRef.current = chatId;
 
     if (prevChatIdRef.current && prevChatIdRef.current !== chatId) {
       if (messageRef.current) {
@@ -52,40 +67,68 @@ const SendInput = () => {
         draftsRef.current.delete(prevChatIdRef.current);
       }
       setMessage(chatId ? draftsRef.current.get(chatId) || "" : "");
+    } else if (!chatId) {
+      setMessage("");
     }
     prevChatIdRef.current = chatId;
 
     setSendError(null);
-    idempotencyKeyRef.current = null;
-    pendingTextRef.current = "";
+    lastTypingEmitAtRef.current = 0;
+    isTypingActiveRef.current = false;
 
     return () => {
       if (typingTimeoutRef.current) {
         clearTimeout(typingTimeoutRef.current);
       }
-      emitTypingEvent(socket, "stopTyping", chatId, chatIsGroup);
+      if (isTypingActiveRef.current) {
+        isTypingActiveRef.current = false;
+        emitTypingEvent(socket, "stopTyping", chatId, chatIsGroup);
+      }
     };
   }, [selectedUser?._id, selectedUser?.type, socket]);
+
+  const stopTypingNow = (chatId, chatIsGroup) => {
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
+    if (isTypingActiveRef.current) {
+      isTypingActiveRef.current = false;
+      emitTypingEvent(socket, "stopTyping", chatId, chatIsGroup);
+    }
+  };
 
   const handleInputChange = (e) => {
     const val = e.target.value;
     setMessage(val);
     if (sendError) setSendError(null);
 
-    if (val !== pendingTextRef.current) {
-      idempotencyKeyRef.current = null;
+    const chatId = selectedUser?._id?.toString();
+    if (!chatId) return;
+
+    const retryEntry = retryStateRef.current.get(chatId);
+    if (retryEntry && retryEntry.normalizedText !== val.trim()) {
+      retryStateRef.current.delete(chatId);
     }
 
-    if (!socket || !selectedUser?._id) return;
+    if (!socket) return;
 
-    emitTypingEvent(socket, "typing", selectedUser._id, isGroup);
+    const now = Date.now();
+    if (
+      !isTypingActiveRef.current ||
+      now - lastTypingEmitAtRef.current >= TYPING_THROTTLE_MS
+    ) {
+      isTypingActiveRef.current = true;
+      lastTypingEmitAtRef.current = now;
+      emitTypingEvent(socket, "typing", chatId, isGroup);
+    }
 
     if (typingTimeoutRef.current) {
       clearTimeout(typingTimeoutRef.current);
     }
 
     typingTimeoutRef.current = setTimeout(() => {
-      emitTypingEvent(socket, "stopTyping", selectedUser._id, isGroup);
+      stopTypingNow(chatId, isGroup);
     }, 2000);
   };
 
@@ -94,69 +137,77 @@ const SendInput = () => {
     inputRef.current?.focus();
   };
 
-  const sendMessageAttempt = async (textToSend) => {
-    if (!textToSend.trim() || !selectedUser?._id || isSending) return;
+  const sendMessageAttempt = async (rawText) => {
+    const targetChatId = selectedUser?._id?.toString();
+    const targetIsGroup = selectedUser?.type === "GROUP";
+    const normalizedText = rawText.trim();
+    if (!normalizedText || !targetChatId || isSending) return;
 
-    if (typingTimeoutRef.current) {
-      clearTimeout(typingTimeoutRef.current);
+    stopTypingNow(targetChatId, targetIsGroup);
+
+    // Reuse existing idempotency key when retrying identical normalized text in the same conversation
+    let retryEntry = retryStateRef.current.get(targetChatId);
+    if (!retryEntry || retryEntry.normalizedText !== normalizedText) {
+      retryEntry = {
+        key: createIdempotencyKey(),
+        normalizedText,
+      };
+      retryStateRef.current.set(targetChatId, retryEntry);
     }
-    emitTypingEvent(socket, "stopTyping", selectedUser._id, isGroup);
 
-    // Reuse existing idempotency key when retrying identical text
-    if (!idempotencyKeyRef.current || pendingTextRef.current !== textToSend) {
-      idempotencyKeyRef.current = `${selectedUser._id}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-      pendingTextRef.current = textToSend;
-    }
-
-    const currentKey = idempotencyKeyRef.current;
     setIsSending(true);
     setSendError(null);
 
     try {
       const res = await axios.post(
-        `${API_URL}/api/v1/message/send/${selectedUser._id}`,
-        { message: textToSend.trim(), idempotencyKey: currentKey },
+        `${API_URL}/api/v1/message/send/${targetChatId}`,
+        { message: normalizedText, idempotencyKey: retryEntry.key },
         { withCredentials: true },
       );
 
       if (res?.data?.newMessage) {
-        dispatch(addMessage(res.data.newMessage));
-        if (isGroup) {
+        const createdMsg = res.data.newMessage;
+        dispatch(addMessage({ chatId: targetChatId, message: createdMsg }));
+
+        if (targetIsGroup) {
           dispatch(
             moveGroupToTop({
-              groupId: selectedUser._id,
-              lastMessageTime: res.data.newMessage.createdAt,
-              lastMessage: res.data.newMessage,
-              messageId: res.data.newMessage._id,
+              groupId: targetChatId,
+              lastMessageTime: createdMsg.createdAt,
+              lastMessage: createdMsg,
+              messageId: createdMsg._id,
             }),
           );
         } else {
           dispatch(
             moveUserToTop({
-              userId: selectedUser._id,
-              lastMessageTime: res.data.newMessage.createdAt,
-              lastMessage: res.data.newMessage.message,
-              messageId: res.data.newMessage._id,
+              userId: targetChatId,
+              lastMessageTime: createdMsg.createdAt,
+              lastMessage: createdMsg.message,
+              messageId: createdMsg._id,
             }),
           );
         }
 
-        draftsRef.current.delete(selectedUser._id?.toString());
-        setMessage("");
-        idempotencyKeyRef.current = null;
-        pendingTextRef.current = "";
-        setShowEmojiPicker(false);
+        draftsRef.current.delete(targetChatId);
+        retryStateRef.current.delete(targetChatId);
+
+        if (activeChatIdRef.current === targetChatId) {
+          setMessage("");
+          setShowEmojiPicker(false);
+        }
       } else {
         throw new Error("Unexpected server response while delivering message");
       }
     } catch (error) {
       console.error("Failed to send message:", error);
-      const errorMsg =
-        error.response?.data?.message ||
-        (error.message === "Network Error"
-          ? "Network error. Check your connection."
-          : "Failed to send message. Click to retry.");
-      setSendError(errorMsg);
+      const errorMsg = formatApiError(
+        error,
+        "Failed to send message. Click to retry.",
+      );
+      if (activeChatIdRef.current === targetChatId) {
+        setSendError(errorMsg);
+      }
       toast.error(errorMsg);
     } finally {
       setIsSending(false);
@@ -193,7 +244,6 @@ const SendInput = () => {
       )}
 
       <form onSubmit={onSubmitHandler} className="relative flex items-center">
-        {/* Emoji Button */}
         <button
           type="button"
           disabled={isSending}

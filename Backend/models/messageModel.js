@@ -38,6 +38,13 @@ const messageSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
+    // Snapshot of intended recipient IDs at send time so later group membership changes do not alter historical receipt targets
+    recipientIds: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
     message: {
       type: String,
       required: true,
@@ -95,6 +102,7 @@ const messageSchema = new mongoose.Schema(
 messageSchema.index({ conversationId: 1, createdAt: -1, _id: -1 });
 messageSchema.index({ conversationId: 1, senderId: 1 });
 messageSchema.index({ receiverId: 1, status: 1 });
+messageSchema.index({ recipientIds: 1, status: 1 });
 messageSchema.index({ senderId: 1, createdAt: -1 });
 messageSchema.index(
   { senderId: 1, idempotencyKey: 1 },

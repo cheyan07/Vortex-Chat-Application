@@ -1,44 +1,38 @@
-import jwt from "jsonwebtoken";
-import { env } from "../config/env.js";
+import {
+  extractAuthToken,
+  verifyActiveSessionToken,
+} from "../services/sessionService.js";
+import { sanitizeUserForViewer } from "../utils/sanitizeUser.js";
 
 const isAuthenticated = async (req, res, next) => {
   try {
-    let token = req.cookies?.token;
+    const { token, malformedHeader } = extractAuthToken({
+      cookieToken: req.cookies?.token,
+      authHeader: req.headers?.authorization,
+    });
 
-    // Also support Authorization header Bearer token for API / mobile clients / testing
-    if (!token && req.headers?.authorization?.startsWith("Bearer ")) {
-      token = req.headers.authorization.split(" ")[1];
-    }
-
-    if (!token) {
+    if (malformedHeader) {
       return res.status(401).json({
         success: false,
-        message: "Please login again! Authentication token is missing.",
+        code: "INVALID_AUTH_HEADER",
+        message: "Malformed Authorization header.",
       });
     }
 
-    const decoded = jwt.verify(token, env.JWT_SECRET_KEY);
+    const { user, decoded, sid } = await verifyActiveSessionToken(token);
 
-    if (!decoded || !decoded.userId) {
-      return res.status(401).json({
-        success: false,
-        message: "Invalid or expired token.",
-      });
-    }
-
-    req.id = decoded.userId;
+    req.id = user._id.toString();
     req.token = token;
+    req.sessionId = sid;
+    req.tokenExp = decoded.exp || null;
+    req.user = sanitizeUserForViewer(user, user._id);
     next();
   } catch (error) {
-    if (error.name === "TokenExpiredError") {
-      return res.status(401).json({
-        success: false,
-        message: "Session expired, please login again.",
-      });
-    }
-    return res.status(401).json({
+    const statusCode = error?.statusCode || 401;
+    return res.status(statusCode).json({
       success: false,
-      message: "Authentication failed. Invalid token.",
+      code: error?.code || "UNAUTHORIZED",
+      message: error?.message || "Authentication failed.",
     });
   }
 };

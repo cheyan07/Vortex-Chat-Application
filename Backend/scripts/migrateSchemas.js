@@ -35,6 +35,8 @@ export async function runMigration({
         { profilePhotoVisibility: { $exists: false } },
         { profileVisibility: { $exists: false } },
         { profilePhotoPublicId: { $exists: false } },
+        { tokenVersion: { $exists: false } },
+        { profilePhoto: { $regex: /tinyurl\.com/ } },
       ],
     });
 
@@ -51,6 +53,20 @@ export async function runMigration({
       }
       if (user.profilePhotoPublicId === undefined) {
         user.profilePhotoPublicId = "";
+        modified = true;
+      }
+      if (user.tokenVersion === undefined) {
+        user.tokenVersion = 0;
+        modified = true;
+      }
+      if (
+        typeof user.profilePhoto === "string" &&
+        user.profilePhoto.includes("tinyurl.com")
+      ) {
+        user.profilePhoto =
+          String(user.gender || "").toLowerCase() === "female"
+            ? "/default_female.jpg"
+            : "/default_male.jpg";
         modified = true;
       }
       if (modified) {
@@ -120,6 +136,8 @@ export async function runMigration({
           { messages: { $exists: true } },
           { lastMessage: { $exists: false } },
           { lastMessage: null },
+          { lastMessageCreatedAt: { $exists: false } },
+          { lastMessageCreatedAt: null },
         ],
       })
       .toArray();
@@ -143,7 +161,7 @@ export async function runMigration({
           conversationId: conv._id,
         })
           .sort({ createdAt: -1, _id: -1 })
-          .select("_id")
+          .select("_id createdAt")
           .lean();
 
         if (latestMessage) {
@@ -152,11 +170,33 @@ export async function runMigration({
               _id: conv._id,
               $or: [{ lastMessage: { $exists: false } }, { lastMessage: null }],
             },
-            { $set: { lastMessage: latestMessage._id } },
+            {
+              $set: {
+                lastMessage: latestMessage._id,
+                lastMessageCreatedAt: latestMessage.createdAt || new Date(),
+              },
+            },
           );
           if (backfillRes.modifiedCount > 0) {
             lastMessageBackfilledCount++;
           }
+        }
+      } else if (!conv.lastMessageCreatedAt) {
+        const refMsg = await Message.findById(conv.lastMessage)
+          .select("createdAt")
+          .lean();
+        if (refMsg?.createdAt) {
+          await convCollection.updateOne(
+            {
+              _id: conv._id,
+              lastMessage: conv.lastMessage,
+              $or: [
+                { lastMessageCreatedAt: { $exists: false } },
+                { lastMessageCreatedAt: null },
+              ],
+            },
+            { $set: { lastMessageCreatedAt: refMsg.createdAt } },
+          );
         }
       }
     }
@@ -166,12 +206,25 @@ export async function runMigration({
 
     // 3. Migrate Messages
     console.log("Migrating messages...");
+    const convParticipantMap = new Map();
+    const allConvsForRecipients = await Conversation.find({})
+      .select("_id participants")
+      .lean();
+    for (const c of allConvsForRecipients) {
+      convParticipantMap.set(
+        c._id.toString(),
+        (c.participants || []).map((p) => p.toString()),
+      );
+    }
+
     const messages = await Message.find({
       $or: [
         { status: { $exists: false } },
         { reactions: { $exists: false } },
         { deliveryMetadata: { $exists: false } },
         { readMetadata: { $exists: false } },
+        { recipientIds: { $exists: false } },
+        { recipientIds: { $size: 0 } },
       ],
     });
 
@@ -192,6 +245,17 @@ export async function runMigration({
       }
       if (!msg.readMetadata) {
         msg.readMetadata = [];
+        modified = true;
+      }
+      if (!msg.recipientIds || msg.recipientIds.length === 0) {
+        if (msg.receiverId) {
+          msg.recipientIds = [msg.receiverId];
+        } else {
+          const senderStr = msg.senderId?.toString();
+          const participants =
+            convParticipantMap.get(msg.conversationId?.toString()) || [];
+          msg.recipientIds = participants.filter((id) => id !== senderStr);
+        }
         modified = true;
       }
       if (modified) {

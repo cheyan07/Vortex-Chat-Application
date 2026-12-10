@@ -3,7 +3,6 @@ import Conversation from "../models/conversationModel.js";
 import Message from "../models/messageModel.js";
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import { env, getCookieOptions, getClearCookieOptions } from "../config/env.js";
 import {
   uploadToCloudinary,
@@ -17,6 +16,41 @@ import {
   getDefaultPhotoForGender,
   sanitizeUserForViewer,
 } from "../utils/sanitizeUser.js";
+import {
+  extractAuthToken,
+  signSessionToken,
+  revokeSessionFromToken,
+} from "../services/sessionService.js";
+import {
+  getClientIp,
+  reserveLoginAttemptQuota,
+  sendRateLimitResponse,
+} from "../services/rateLimitService.js";
+import { disconnectSessionSockets } from "../socket/socket.js";
+
+// Valid 10-round bcrypt hash used when username is not found to equalize login response timing
+const DUMMY_BCRYPT_HASH = bcrypt.hashSync("vortex-timing-equalization", 10);
+
+const PUBLIC_USER_PROJECTION =
+  "_id fullName userName gender profilePhoto profilePhotoVisibility profileVisibility createdAt updatedAt";
+
+const sanitizeUserForOtherViewer = (u) => sanitizeUserForViewer(u, null);
+
+const formatAvatarResponse = (user, message) => ({
+  success: true,
+  message,
+  profilePhoto: user.profilePhoto,
+  profilePhotoVisibility: user.profilePhotoVisibility,
+  profileVisibility: user.profileVisibility,
+  user: {
+    _id: user._id,
+    userName: user.userName,
+    fullName: user.fullName,
+    profilePhoto: user.profilePhoto,
+    profilePhotoVisibility: user.profilePhotoVisibility,
+    profileVisibility: user.profileVisibility,
+  },
+});
 
 export const register = async (req, res) => {
   try {
@@ -29,10 +63,17 @@ export const register = async (req, res) => {
       });
     }
 
-    if (confirmPassword && password !== confirmPassword) {
+    if (confirmPassword !== undefined && password !== confirmPassword) {
       return res.status(400).json({
         success: false,
         message: "Password and Confirm Password do not match!",
+      });
+    }
+
+    if (Buffer.byteLength(password, "utf8") > 72) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must not exceed 72 bytes",
       });
     }
 
@@ -46,7 +87,6 @@ export const register = async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
-
     const defaultPhoto = getDefaultPhotoForGender(gender);
 
     const newUser = await User.create({
@@ -79,6 +119,7 @@ export const register = async (req, res) => {
 };
 
 export const login = async (req, res) => {
+  let quotaReservation = null;
   try {
     const { userName, password } = req.body;
 
@@ -90,27 +131,39 @@ export const login = async (req, res) => {
     }
 
     const normalizedUserName = userName.trim().toLowerCase();
+    const clientIp = getClientIp(req);
+
+    // Reserve failed-login capacity atomically before password hashing work
+    quotaReservation = await reserveLoginAttemptQuota(
+      normalizedUserName,
+      clientIp,
+    );
+    if (!quotaReservation.allowed) {
+      return sendRateLimitResponse(
+        res,
+        "Too many failed login attempts. Please try again later.",
+        {
+          limit: 5,
+          retryAfterSeconds: quotaReservation.retryAfterSeconds,
+        },
+      );
+    }
+
     const user = await User.findOne({ userName: normalizedUserName });
-    if (!user) {
+    const hashToCompare = user?.password || DUMMY_BCRYPT_HASH;
+    const isPasswordMatch = await bcrypt.compare(password, hashToCompare);
+
+    if (!user || !isPasswordMatch) {
       return res.status(400).json({
         success: false,
         message: "Incorrect username or password",
       });
     }
 
-    const isPasswordMatch = await bcrypt.compare(password, user.password);
-    if (!isPasswordMatch) {
-      return res.status(400).json({
-        success: false,
-        message: "Incorrect username or password",
-      });
-    }
+    // Release login-failure reservation on successful authentication
+    await quotaReservation.release();
 
-    const token = jwt.sign({ userId: user._id }, env.JWT_SECRET_KEY, {
-      expiresIn: "1d",
-    });
-
-    // Always rotate CSRF token on authentication and bind it to the new JWT session
+    const { token } = signSessionToken(user);
     const csrfToken = generateCsrfToken(token);
 
     res.cookie("token", token, getCookieOptions({ httpOnly: true }));
@@ -127,11 +180,12 @@ export const login = async (req, res) => {
       userName: user.userName,
       fullName: user.fullName,
       gender: user.gender,
-      profilePhoto: user.profilePhoto,
+      profilePhoto: sanitizeUserForViewer(user, user._id).profilePhoto,
       profilePhotoVisibility: user.profilePhotoVisibility || "PUBLIC",
       profileVisibility: user.profileVisibility || "PUBLIC",
     });
   } catch (error) {
+    await quotaReservation?.release?.();
     console.error("Login error:", error);
     return res
       .status(500)
@@ -139,8 +193,20 @@ export const login = async (req, res) => {
   }
 };
 
-export const logout = (req, res) => {
+export const logout = async (req, res) => {
   try {
+    const { token } = extractAuthToken({
+      cookieToken: req.cookies?.token,
+      authHeader: req.headers?.authorization,
+    });
+
+    if (token) {
+      const revoked = await revokeSessionFromToken(token);
+      if (revoked?.userId && revoked?.sid) {
+        disconnectSessionSockets(revoked.userId, revoked.sid);
+      }
+    }
+
     return res
       .status(200)
       .clearCookie("token", getClearCookieOptions({ httpOnly: true }))
@@ -160,30 +226,10 @@ export const logout = (req, res) => {
   }
 };
 
-const PUBLIC_USER_PROJECTION =
-  "_id fullName userName gender profilePhoto profilePhotoVisibility profileVisibility createdAt updatedAt";
-
-const sanitizeUserForOtherViewer = (u) => sanitizeUserForViewer(u, null);
-
-const formatAvatarResponse = (user, message) => ({
-  success: true,
-  message,
-  profilePhoto: user.profilePhoto,
-  profilePhotoVisibility: user.profilePhotoVisibility,
-  profileVisibility: user.profileVisibility,
-  user: {
-    _id: user._id,
-    userName: user.userName,
-    fullName: user.fullName,
-    profilePhoto: user.profilePhoto,
-    profilePhotoVisibility: user.profilePhotoVisibility,
-    profileVisibility: user.profileVisibility,
-  },
-});
-
 export const getOtherUsers = async (req, res) => {
   try {
     const loggedInUserId = req.id;
+    const loggedInUserOid = new mongoose.Types.ObjectId(loggedInUserId);
     const { page, limit, search } = req.validatedQuery || req.query;
 
     const [directConversations, userGroups] = await Promise.all([
@@ -234,7 +280,6 @@ export const getOtherUsers = async (req, res) => {
       }
     }
 
-    // Users remain visible if interacted with in DM/group or if profileVisibility is PUBLIC
     const visibilityFilter = {
       $or: [
         { _id: { $in: Array.from(interactedUserIds) } },
@@ -266,8 +311,8 @@ export const getOtherUsers = async (req, res) => {
       Message.aggregate([
         {
           $match: {
-            receiverId: new mongoose.Types.ObjectId(loggedInUserId),
-            status: { $ne: "READ" },
+            receiverId: loggedInUserOid,
+            "readMetadata.userId": { $ne: loggedInUserOid },
           },
         },
         {
@@ -331,9 +376,9 @@ export const getOtherUsers = async (req, res) => {
 export const getProfile = async (req, res) => {
   try {
     const loggedInUserId = req.id;
-    const currentUser = await User.findById(loggedInUserId).select(
-      "-password -profilePhotoPublicId",
-    );
+    const currentUser = await User.findById(loggedInUserId)
+      .select("-password -profilePhotoPublicId -tokenVersion")
+      .lean();
 
     if (!currentUser) {
       return res
@@ -353,7 +398,7 @@ export const getProfile = async (req, res) => {
     }
 
     return res.status(200).json({
-      ...currentUser.toObject(),
+      ...sanitizeUserForViewer(currentUser, loggedInUserId),
       csrfToken,
     });
   } catch (error) {
@@ -383,7 +428,7 @@ export const updateProfileVisibility = async (req, res) => {
         profilePhotoVisibility: visibility,
       },
       { returnDocument: "after" },
-    ).select("-password -profilePhotoPublicId");
+    ).select("-password -profilePhotoPublicId -tokenVersion");
 
     if (!user) {
       return res
@@ -394,7 +439,7 @@ export const updateProfileVisibility = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: `Profile visibility updated to ${visibility.toLowerCase()}`,
-      user,
+      user: sanitizeUserForViewer(user, loggedInUserId),
       profileVisibility: user.profileVisibility,
       profilePhotoVisibility: user.profilePhotoVisibility,
     });
@@ -409,6 +454,7 @@ export const updateProfileVisibility = async (req, res) => {
 export const updatePhotoVisibility = updateProfileVisibility;
 
 export const uploadProfilePhoto = async (req, res) => {
+  let uploadedPublicId = null;
   try {
     const loggedInUserId = req.id;
 
@@ -432,10 +478,13 @@ export const uploadProfilePhoto = async (req, res) => {
       "vortex/avatars",
       req.file.verifiedMimeType,
     );
+    uploadedPublicId = uploadResult.public_id;
 
+    // Persist new photo reference before deleting previous remote asset to avoid orphaned broken URLs
     user.profilePhoto = uploadResult.secure_url;
     user.profilePhotoPublicId = uploadResult.public_id;
     await user.save();
+    uploadedPublicId = null;
 
     if (previousPublicId && previousPublicId !== uploadResult.public_id) {
       await deleteFromCloudinary(previousPublicId);
@@ -445,6 +494,9 @@ export const uploadProfilePhoto = async (req, res) => {
       .status(200)
       .json(formatAvatarResponse(user, "Profile photo uploaded successfully"));
   } catch (error) {
+    if (uploadedPublicId) {
+      await deleteFromCloudinary(uploadedPublicId).catch(() => {});
+    }
     console.error("uploadProfilePhoto error:", error);
     const statusCode =
       error.statusCode ||
@@ -471,13 +523,14 @@ export const deleteProfilePhoto = async (req, res) => {
         .json({ success: false, message: "User not found" });
     }
 
-    if (user.profilePhotoPublicId) {
-      await deleteFromCloudinary(user.profilePhotoPublicId);
-      user.profilePhotoPublicId = "";
-    }
-
+    const previousPublicId = user.profilePhotoPublicId;
     user.profilePhoto = getDefaultPhotoForGender(user.gender);
+    user.profilePhotoPublicId = "";
     await user.save();
+
+    if (previousPublicId) {
+      await deleteFromCloudinary(previousPublicId);
+    }
 
     return res
       .status(200)

@@ -11,7 +11,11 @@ import {
   deleteProfilePhoto,
 } from "../controllers/userController.js";
 import isAuthenticated from "../middleware/isAuthenticated.js";
-import { authLimiter } from "../middleware/rateLimiter.js";
+import {
+  registerLimiter,
+  avatarUploadLimiter,
+  userSearchLimiter,
+} from "../middleware/rateLimiter.js";
 import { uploadImage, verifyImageSignature } from "../middleware/upload.js";
 import {
   validate,
@@ -25,16 +29,15 @@ const router = express.Router();
 
 router
   .route("/register")
-  .post(authLimiter, validate({ body: registerSchema }), register);
-router
-  .route("/login")
-  .post(authLimiter, validate({ body: loginSchema }), login);
+  .post(registerLimiter, validate({ body: registerSchema }), register);
+router.route("/login").post(validate({ body: loginSchema }), login);
 router.route("/logout").post(logout);
 router.route("/profile").get(isAuthenticated, getProfile);
 router
   .route("/")
   .get(
     isAuthenticated,
+    userSearchLimiter,
     validate({ query: paginationQuerySchema }),
     getOtherUsers,
   );
@@ -43,6 +46,7 @@ router
   .route("/profile-photo")
   .post(
     isAuthenticated,
+    avatarUploadLimiter,
     uploadImage.single("image"),
     verifyImageSignature,
     uploadProfilePhoto,
